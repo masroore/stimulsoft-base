@@ -9,6 +9,13 @@ reports facts about keys you already have.
 Usage:
     python3 sti_key_inspector.py <keyfile | key string>
     python3 sti_key_inspector.py key.txt --build-date 2026-03-01
+    python3 sti_key_inspector.py --dll Stimulsoft.Base.dll
+    python3 sti_key_inspector.py key.txt --dll Stimulsoft.Base.dll
+
+With --dll the RSA public moduli used for verification are extracted from
+the given assembly at runtime (they are stored as UTF-16 base64 string
+literals), instead of trusting the constants hardcoded below. Without a
+key, --dll just prints the extraction and cross-checks it.
 
 Formats handled:
     - Full license keys: Base64 -> AES-128-CBC (static obfuscation password,
@@ -205,6 +212,92 @@ def rsa_verify(modulus_b64: str, hash_name: str, data: bytes, signature: bytes) 
         return False
 
 
+# ---------------------------------------------------------------------------
+# Runtime extraction of the RSA public moduli from Stimulsoft.Base.dll.
+# .NET string literals live in the metadata #US heap as UTF-16LE; the moduli
+# are stored there as base64 text. Public material only: these are the same
+# bytes the assembly itself uses to *verify* license signatures, so this
+# cannot be used to create anything the assembly would accept.
+# ---------------------------------------------------------------------------
+UTF16_ASCII_RUN = re.compile(rb"(?:[\x20-\x7e]\x00){16,}")
+B64_RUN = re.compile(r"[A-Za-z0-9+/]{64,}={0,2}")
+SMALL_PRIMES = (3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47)
+
+KNOWN_MODULI = {
+    FULL_RSA_MODULI[512][0]: "full-key profile, 4096-bit / SHA-256",
+    FULL_RSA_MODULI[128][0]: "full-key profile, 1024-bit / SHA-1",
+    TRIAL_RSA_MODULUS_B64: "trial profile, 2048-bit / SHA-256",
+}
+
+# Active verification set, replaced wholesale when --dll is used.
+# full-key lookup is by signature length (= modulus length in bytes).
+active_full_profiles: dict[int, list[tuple[str, str]]] = {
+    512: [(FULL_RSA_MODULI[512][0], "SHA256")],
+    128: [(FULL_RSA_MODULI[128][0], "SHA1")],
+}
+active_trial_moduli: list[tuple[str, str]] = [(TRIAL_RSA_MODULUS_B64, "SHA256")]
+
+
+def _fingerprint(modulus_b64: str) -> str:
+    return hashlib.sha256(base64.b64decode(modulus_b64)).hexdigest()[:16]
+
+
+def extract_moduli_from_dll(path: str) -> dict[int, list[str]]:
+    """Return {modulus byte-length: [modulus b64, ...]} for every string
+    literal in the assembly that decodes to a plausible RSA modulus."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    found: dict[int, dict[str, None]] = {}  # dict values used as an ordered set
+    for run in UTF16_ASCII_RUN.finditer(data):
+        text = run.group().decode("utf-16-le")
+        for cand in B64_RUN.finditer(text):
+            b64 = cand.group()
+            try:
+                raw = base64.b64decode(b64 + "=" * (-len(b64) % 4))
+            except Exception:
+                continue
+            if len(raw) not in (128, 256, 512):
+                continue
+            n = int.from_bytes(raw, "big")
+            if not (raw[0] & 0x80 and raw[-1] & 1):
+                continue  # not a full-length odd integer
+            if any(n % p == 0 for p in SMALL_PRIMES):
+                continue  # an RSA modulus (semiprime) has no small factors
+            found.setdefault(len(raw), {})[b64] = None
+    return {length: list(mods) for length, mods in found.items()}
+
+
+def activate_dll_moduli(dll_path: str) -> None:
+    """Replace the hardcoded verification keys with everything extracted
+    from the given assembly, and report the cross-check against the
+    hardcoded constants."""
+    global active_full_profiles, active_trial_moduli
+    extracted = extract_moduli_from_dll(dll_path)
+    print(f"-- RSA public moduli extracted from {dll_path} --")
+    if not extracted:
+        raise InspectionError("no plausible RSA moduli found in assembly")
+    count = 0
+    for length in sorted(extracted):
+        for b64 in extracted[length]:
+            label = KNOWN_MODULI.get(b64, "UNKNOWN (not in the hardcoded set)")
+            print(f"  {length * 8:>5}-bit  fp {_fingerprint(b64)}  {label}")
+            count += 1
+    missing = [label for b64, label in KNOWN_MODULI.items()
+               if b64 not in extracted.get(len(base64.b64decode(b64)), [])]
+    if missing:
+        print(f"  WARNING: hardcoded constants absent from this assembly: "
+              f"{'; '.join(missing)}")
+    print(f"  {count} candidate modulus/moduli loaded; signature checks try "
+          f"SHA-256 then SHA-1 against each")
+    active_full_profiles = {
+        length: [(b64, h) for b64 in mods for h in ("SHA256", "SHA1")]
+        for length, mods in extracted.items()
+    }
+    active_trial_moduli = [
+        (b64, h) for b64 in extracted.get(256, []) for h in ("SHA256", "SHA1")
+    ]
+
+
 def _reconstruct_check_bytes(obj: dict, original_json_text: str):
     """Round-trip self-check, then re-emit without Signature."""
     rt = emit_jsonnet(obj)
@@ -254,16 +347,27 @@ def inspect_full_key(key_text: str, build_date: datetime | None) -> int:
         print("\nSignature: MISSING -> treated as unlicensed by the engine")
         return 1
     signature = base64.b64decode(signature_b64)
-    profile = FULL_RSA_MODULI.get(len(signature))
-    if profile is None:
-        print(f"\nSignature: {len(signature)} bytes (unknown profile; expected 128 or 512)")
+    candidates = active_full_profiles.get(len(signature))
+    if not candidates:
+        print(f"\nSignature: {len(signature)} bytes "
+              f"(no {len(signature) * 8}-bit verification key loaded)")
         return 1
 
     check_bytes, roundtrip_ok = _reconstruct_check_bytes(obj, json_text)
     print(f"\nSigned payload reconstruction: {'byte-exact' if roundtrip_ok else 'MISMATCH (signature verdict unreliable)'}")
     if roundtrip_ok:
-        ok = rsa_verify(profile[0], profile[1], check_bytes, signature)
-        print(f"RSA signature ({profile[1]}, {len(signature) * 8}-bit key): {'VALID' if ok else 'INVALID'}")
+        ok = False
+        matched = None
+        for modulus_b64, hash_name in candidates:
+            if rsa_verify(modulus_b64, hash_name, check_bytes, signature):
+                ok, matched = True, (modulus_b64, hash_name)
+                break
+        if matched:
+            print(f"RSA signature: VALID ({matched[1]}, {len(signature) * 8}-bit key, "
+                  f"fp {_fingerprint(matched[0])})")
+        else:
+            print(f"RSA signature: INVALID against all {len(candidates)} "
+                  f"loaded {len(signature) * 8}-bit key(s)")
     else:
         ok = False
 
@@ -315,8 +419,20 @@ def inspect_trial_key(key_text: str) -> int:
     signature = base64.b64decode(obj.get("Signature", "")) if obj.get("Signature") else b""
     check_bytes, roundtrip_ok = _reconstruct_check_bytes(obj, json_text)
     print(f"\nSigned payload reconstruction: {'byte-exact' if roundtrip_ok else 'MISMATCH'}")
-    ok = roundtrip_ok and rsa_verify(TRIAL_RSA_MODULUS_B64, "SHA256", check_bytes, signature)
-    print(f"RSA signature (SHA256, 2048-bit): {'VALID' if ok else 'INVALID'}")
+    ok = False
+    if roundtrip_ok and signature:
+        matched = None
+        for modulus_b64, hash_name in active_trial_moduli:
+            if rsa_verify(modulus_b64, hash_name, check_bytes, signature):
+                matched = (modulus_b64, hash_name)
+                break
+        if matched:
+            ok = True
+            print(f"RSA signature: VALID ({matched[1]}, {len(signature) * 8}-bit key, "
+                  f"fp {_fingerprint(matched[0])})")
+        else:
+            print(f"RSA signature: INVALID against all {len(active_trial_moduli)} "
+                  f"loaded trial key(s)")
 
     now = datetime.now(timezone.utc)
     if start and end:
@@ -333,9 +449,19 @@ def inspect_trial_key(key_text: str) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Inspect an existing Stimulsoft license key")
-    ap.add_argument("key", help="key string, or path to a file containing it")
+    ap.add_argument("key", nargs="?", help="key string, or path to a file containing it")
     ap.add_argument("--build-date", help="library build date YYYY-MM-DD for entitlement check")
+    ap.add_argument("--dll", metavar="ASSEMBLY",
+                    help="verify against RSA public moduli extracted from this "
+                         "Stimulsoft.Base.dll; without a key, print the extraction only")
     args = ap.parse_args()
+
+    if args.dll:
+        activate_dll_moduli(args.dll)
+        if not args.key:
+            return 0
+    elif not args.key:
+        ap.error("key is required unless --dll is given")
 
     try:
         with open(args.key, "r", encoding="utf-8") as fh:
