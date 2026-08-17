@@ -129,10 +129,11 @@ def _escape_json_string(value: str) -> str:
 
 
 def _escape_jsonnet_string(value: str) -> str:
-    # Json.NET only backslash-escapes '/' inside \/Date(...)\/ tokens
+    escaped = _escape_json_string(value)
+    # Json.NET backslash-escapes '/' only inside Date tokens
     if MS_DATE_RE.match(value):
-        value = value.replace("/", "\\/")
-    return _escape_json_string(value)
+        escaped = escaped.replace("/", "\\/")
+    return escaped
 
 
 def _emit_jsonnet(value, indent: int, out: list) -> None:
