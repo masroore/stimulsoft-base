@@ -15,6 +15,7 @@ proves behavioral (and byte-level) equivalence against the real DLL.
 | `models.py` | `StiLicenseKey` / `StiLicenseProduct` / `StiTrialLicenseKey` — the 14-member typed view, `GetCheckBytes` clone-and-strip normalization, .NET default-on-missing population |
 | `validators.py` | `StiLicense.IsValidLicenseKey` (vendor RSA moduli, PKCS#1v15 SHA-256/SHA-1 by signature length), `IsValidUserName`, `StiLicenseKeyValidator.*`, `StiTrialLicenseValidator`, `StiTrialState` phase clock |
 | `license.py` | `StiLicense.SetNewLicenseKey` / `StiTrialLicense.SetKey` state machines |
+| `creator.py` | license *creator*: local RSA anchors (`full` 4096/SHA-256, `legacy` 1024/SHA-1, `trial` 2048/SHA-256) and minting/verification of locally-signed keys |
 | `products.py` | `StiProductIdent`, `StiPlanIdent`, `StiVersion.Created` (2026-08-11), the per-platform `Is*Available` ident sets |
 | `blacklist.py` | `StiLicense.LoadMapHashes` (Maps.data MD5 blacklist extraction from the DLL) |
 | `id_protection.py` | `StiLicenseIdProtection` (PBKDF2-SHA1 10k, sequential key derivation, HMAC-then-AES blobs) |
@@ -32,12 +33,29 @@ python -m sti_licensing <keyfile | keystring> [--dll Stimulsoft.Base.dll]
 # differential test against the real assembly
 dotnet build src/sti_diff_runner/StiDiffRunner.csproj   # once
 PYTHONPATH=src python -m sti_licensing.diff             # 67 vectors
+
+# creator: mint keys signed by local RSA anchors
+PYTHONPATH=src python -m sti_licensing.creator init [--legacy]   # anchors in ./sti_anchors/
+PYTHONPATH=src python -m sti_licensing.creator make --owner "ACME" --user dev@acme.test \
+                                    --products Net Ultimate --days 365 [--legacy]
+PYTHONPATH=src python -m sti_licensing.creator make-trial --user t@acme.test --days 30
+PYTHONPATH=src python -m sti_licensing.creator verify KEY [--dll Stimulsoft.Base.dll]
+PYTHONPATH=src python -m sti_licensing.creator show KEY
 ```
 
 `python -m sti_licensing` prints parsed claims, the canonical
 re-serialization digest, check-bytes digest, signature status, UserName
 gate, entitlement and trial phase. `--dll` additionally loads the
 Maps.data blacklist from the assembly.
+
+The creator signs with its own generated anchors (PEMs under
+`--anchors DIR`, default `./sti_anchors/`), mirroring the engine's
+signature-length profiles: 512-byte → 4096-bit/SHA-256, 128-byte →
+1024-bit/SHA-1 (legacy), 256-byte → 2048-bit/SHA-256 (trial). Minted keys
+are canonical to the last byte — the real assembly parses them and its
+`SaveToString`/`GetCheckBytes` are byte-identical to the port's — but the
+engine's RSA check against the vendor moduli fails by design. `verify`
+reports both verdicts side by side.
 
 ## Differential harness
 

@@ -8,6 +8,7 @@ license keys exactly like the engine, and -- via sti_licensing.diff --
 compare its own verdicts against the real assembly running in a .NET host.
 """
 from .blacklist import extract_blacklist_from_dll, blacklist_from_resource_text
+from .creator import Anchor, Anchors, mint_full_key, mint_trial_key
 from .crypto import (
     FULL_STIK,
     HELPER_STIK,
@@ -50,6 +51,7 @@ __version__ = "0.1.0"
 __all__ = [
     "MSDate", "STI_VERSION_CREATED", "CryptographicError", "StiLicenseError",
     "StiLicenseKey", "StiLicenseProduct", "StiTrialLicenseKey", "sti_license",
+    "Anchor", "Anchors", "mint_full_key", "mint_trial_key",
     "FULL_STIK", "HELPER_STIK", "TRIAL_STIK", "TRIAL_PREFIX",
     "dumps", "loads", "parse_ms_date",
     "password_derive_bytes",

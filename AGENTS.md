@@ -18,6 +18,7 @@ Additionally hosts a licensing-research area (all key material is generated loca
 - Output files land in `output/` (created at runtime, relative to working directory).
 - Differential licensing tests: `dotnet build src/sti_diff_runner/StiDiffRunner.csproj` then `PYTHONPATH=src python -m sti_licensing.diff` (expects the NuGet-cached Stimulsoft.Base.dll; override with `--dll`).
 - Analyze a key with the port: `PYTHONPATH=src python -m sti_licensing <keyfile> [--dll Stimulsoft.Base.dll]`.
+- Mint locally-signed keys: `PYTHONPATH=src python -m sti_licensing.creator init [--legacy]` then `make` / `make-trial` / `verify` (anchors under `./sti_anchors/`, `--anchors DIR` to relocate).
 
 No test project, linter, or CI config exists in this repo beyond the differential harness.
 
