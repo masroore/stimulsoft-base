@@ -11,4 +11,10 @@
     <PackageReference Include="Stimulsoft.Reports.Engine" Version="2026.3.2" />
   </ItemGroup>
 
+  <!-- src/ holds the separate licensing-research projects (Python package +
+       StiDiffRunner host); keep them out of this app's compilation. -->
+  <ItemGroup>
+    <Compile Remove="src/**/*.cs" />
+  </ItemGroup>
+
 </Project>
