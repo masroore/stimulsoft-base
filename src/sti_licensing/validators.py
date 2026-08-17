@@ -5,6 +5,7 @@ hardcoded in the assembly (public material only: they can verify, never
 mint, vendor-signed keys)."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import math
 from datetime import datetime, timedelta, timezone
@@ -13,16 +14,20 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding as asym_padding
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from .jsonnet import DOTNET_EPOCH_MS, UNIX_EPOCH
 from .models import StiLicenseKey, StiLicenseProduct, StiTrialLicenseKey
 from .products import (
     CLOUD_IDENTS,
     DASHBOARDS_IDENTS,
     NET_FRAMEWORK_IDENTS,
     REPORTS_IDENTS,
+    STI_PRODUCT_IDENT_VALUES,
     STI_VERSION_CREATED,
     ULTIMATE_IDENT,
     WEB_FRAMEWORK_IDENTS,
 )
+
+MS_EPOCH_MS = DOTNET_EPOCH_MS  # /Date(-62135596800000)/ == 0001-01-01
 
 # StiLicense.IsValidLicenseKey: signature-length -> (modulus, hash), plus
 # the assembly-identity gate typeof(StiLicense).AssemblyQualifiedName must
@@ -47,7 +52,7 @@ VENDOR_TRIAL_MODULUS_B64 = (
 def rsa_verify(modulus_b64: str, hash_name: str, data: bytes,
                signature: bytes) -> bool:
     """RSA.Create().VerifyData(data, sig, hash, RSASignaturePadding.Pkcs1)."""
-    n = int.from_bytes(__import__("base64").b64decode(modulus_b64), "big")
+    n = int.from_bytes(base64.b64decode(modulus_b64), "big")
     pub = rsa.RSAPublicNumbers(65537, n).public_key()
     algo = hashes.SHA256() if hash_name == "SHA256" else hashes.SHA1()
     try:
@@ -136,16 +141,13 @@ def is_valid(ident: int, key: StiLicenseKey | None) -> bool:
 
 def is_valid_on_forms(key: StiLicenseKey | None) -> bool:
     forms_idents = {ULTIMATE_IDENT} | {
-        __import__("sti_licensing.products", fromlist=["x"])
-        .STI_PRODUCT_IDENT_VALUES[n]
-        for n in ("FormsWeb", "BICloud", "BIDesigner")}
+        STI_PRODUCT_IDENT_VALUES[n] for n in ("FormsWeb", "BICloud", "BIDesigner")}
     return any(p.expiration_date.ms > _version_created_ms()
                and p.ident in forms_idents
                for p in _valid_products(key))
 
 
 def _version_created_ms() -> int:
-    from .jsonnet import UNIX_EPOCH
     return int((STI_VERSION_CREATED - UNIX_EPOCH).total_seconds() * 1000)
 
 
@@ -179,9 +181,6 @@ def trial_is_valid_signature(key: StiTrialLicenseKey | None) -> bool:
 
 def trial_is_valid(key: StiTrialLicenseKey | None) -> bool:
     return trial_is_valid_period(key) and trial_is_valid_signature(key)
-
-
-MS_EPOCH_MS = -62135596800000  # /Date(-62135596800000)/ == 0001-01-01
 
 
 # ---------------------------------------------------------------------------
