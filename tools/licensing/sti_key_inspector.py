@@ -14,8 +14,17 @@ Usage:
 
 With --dll the RSA public moduli used for verification are extracted from
 the given assembly at runtime (they are stored as UTF-16 base64 string
-literals), instead of trusting the constants hardcoded below. Without a
-key, --dll just prints the extraction and cross-checks it.
+literals), instead of trusting the constants hardcoded below. --dll also
+extracts the Maps.data MD5 username blacklist so the UserName gate
+(StiLicense.IsValidUserName) can be mirrored. Without a key, --dll just
+prints the extraction and cross-checks it.
+
+Check bytes mirror the engine's GetCheckBytes: the parsed claims are
+normalized to the typed StiLicenseKey / StiTrialLicenseKey property view
+(JsonProperty order, nulls dropped, .NET defaults filled) before the
+signature is verified, and the raw round-trip is reported separately.
+The entitlement check anchors on StiVersion.Created (2026-08-11 in this
+build) unless --build-date overrides it.
 
 Formats handled:
     - Full license keys: Base64 -> AES-128-CBC (static obfuscation password,
@@ -32,6 +41,7 @@ import base64
 import hashlib
 import hmac as hmac_mod
 import json
+import math
 import re
 import struct
 import sys
@@ -76,10 +86,19 @@ PRODUCT_IDENTS = {
     18: "BICloud", 20: "CloudReports", 21: "CloudDashboards", 22: "Angular",
     23: "DbsAngular", 24: "DbsPhp", 25: "FormsWin", 26: "FormsWeb",
     27: "FormsJs", 28: "FormsPhp", 29: "AppsWin", 30: "AppsWeb",
-}
+    31: "AppsJs", 32: "AppsPhp", 33: "CloudForms", 34: "CloudApps",
+    35: "Avalonia", 36: "Python", 37: "DbsPython",
+}  # mirrors the StiProductIdent enum (long values 1..37)
+# Mirrors StiLicenseProductNetExt.IsNetFrameworkAvailable exactly:
+# Ultimate, Net, Wpf, Web, Silverlight, BIDesigner, BIDesktop, BIServer,
+# BICloud, DbsWin, DbsWeb, CloudReports, CloudDashboards, CloudApps(34),
+# Angular, DbsAngular, AppsWin, AppsWeb. Note CloudForms(33) is NOT included.
 NET_FRAMEWORK_IDENTS = {
-    1, 2, 3, 4, 5, 12, 14, 15, 16, 17, 18, 20, 21, 22, 23, 29, 30, 33, 34,
-}  # mirrors StiLicenseProductNetExt.IsNetFrameworkAvailable (+CloudApps=33,34 guessed-safe extras excluded)
+    1, 2, 3, 4, 5, 12, 14, 15, 16, 17, 18, 20, 21, 22, 23, 29, 30, 34,
+}
+# StiVersion.Created, hardcoded in Stimulsoft.Base 2026.3.2:
+# the anchor for ExpirationDate > Created in every IsValid* entitlement check.
+STI_VERSION_CREATED = datetime(2026, 8, 11, tzinfo=timezone.utc)
 
 MS_DATE_RE = re.compile(r"^/Date\((\d+)([+-]\d{4})?\)/$")
 
@@ -197,6 +216,80 @@ def parse_ms_date(value: str):
         return None
 
 
+def ms_date_str(dt: datetime) -> str:
+    """Json.NET MicrosoftDateFormat form: /Date(unix_millis)/."""
+    ms = int((dt - datetime(1970, 1, 1, tzinfo=timezone.utc)) / timedelta(milliseconds=1))
+    return f"/Date({ms})/"
+
+
+def strict_b64decode(text: str) -> bytes:
+    """Convert.FromBase64String parity: whitespace tolerated, any other
+    non-alphabet character is fatal (python's default b64decode silently
+    discards invalid characters, which the engine never would)."""
+    compact = re.sub(r"\s+", "", text)
+    return base64.b64decode(compact, validate=True)
+
+
+# ---------------------------------------------------------------------------
+# Typed check-byte normalization: the engine's GetCheckBytes re-serializes the
+# TYPED object, so only the properties declared on StiLicenseKey /
+# StiTrialLicenseKey survive, ordered by [JsonProperty(Order)], nulls dropped
+# (NullValueHandling.Ignore), and members absent from the JSON take their .NET
+# defaults (constructor values; 0001-01-01 / 0 inside products).
+# ---------------------------------------------------------------------------
+DOTNET_EPOCH_DEFAULT = "/Date(-62135596800000)/"  # DateTime default: 0001-01-01
+
+FULL_KEY_PROPERTY_ORDER = (
+    "ActivationDate", "Signature", "Owner", "UserName", "Products",
+    "StartDate", "EndDate", "DeviceId", "PlanId", "ProductName",
+    "ProductLogo", "ProductFavIcon", "ProductDescription", "ProductUrl",
+)
+
+
+def normalize_full_key(obj: dict, drop_signature: bool = False) -> dict:
+    out: dict = {}
+    for prop in FULL_KEY_PROPERTY_ORDER:
+        if drop_signature and prop == "Signature":
+            continue
+        value = obj.get(prop)
+        if value is None:
+            if prop == "ActivationDate":
+                # no [DefaultValue]: the constructor's DateTime.Today survives
+                value = ms_date_str(datetime.now(timezone.utc))
+            elif prop in ("Owner", "UserName"):
+                value = ""  # constructor + [DefaultValue("")]
+            else:
+                continue  # null -> NullValueHandling.Ignore drops the member
+        if prop == "Products" and isinstance(value, list):
+            products = []
+            for p in value:
+                if isinstance(p, dict):
+                    products.append({
+                        "ExpirationDate": (p.get("ExpirationDate")
+                                           if p.get("ExpirationDate") is not None
+                                           else DOTNET_EPOCH_DEFAULT),
+                        "Ident": p.get("Ident") if p.get("Ident") is not None else 0,
+                    })
+                else:
+                    products.append(p)
+            value = products
+        out[prop] = value
+    return out
+
+
+def normalize_trial_key(obj: dict, drop_signature: bool = False) -> dict:
+    out: dict = {}
+    for prop in ("UserName", "StartDate", "EndDate"):
+        value = obj.get(prop)
+        if value is not None:
+            out[prop] = value
+        elif prop != "UserName":
+            out[prop] = DOTNET_EPOCH_DEFAULT  # non-nullable DateTime default
+    if not drop_signature and obj.get("Signature") is not None:
+        out["Signature"] = obj["Signature"]  # JsonProperty(Order = 100): last
+    return out
+
+
 def unescape_dates(text: str) -> str:
     return text.replace("\\/Date(", "/Date(").replace(")\\/", ")/")
 
@@ -236,10 +329,29 @@ active_full_profiles: dict[int, list[tuple[str, str]]] = {
     128: [(FULL_RSA_MODULI[128][0], "SHA1")],
 }
 active_trial_moduli: list[tuple[str, str]] = [(TRIAL_RSA_MODULUS_B64, "SHA256")]
+# MD5 username blacklist (Maps.data); populated by --dll.
+active_blacklist: set[str] | None = None
 
 
 def _fingerprint(modulus_b64: str) -> str:
     return hashlib.sha256(base64.b64decode(modulus_b64)).hexdigest()[:16]
+
+
+# StiLicense.IsValidUserName rejects keys whose MD5(UserName.Trim()
+# .ToLowerInvariant()) appears in the embedded resource
+# Stimulsoft.Base.Resources.Maps.data (one lowercase hex MD5 per line).
+HEX32_RUN = re.compile(rb"(?:[0-9a-f]{32}\r?\n){20,}[0-9a-f]{32}")
+
+
+def extract_blacklist_from_dll(path: str) -> set[str]:
+    """Locate the Maps.data MD5 blacklist by scanning the raw assembly for
+    long runs of 32-hex-char lines (same approach as the modulus scan)."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    found: set[str] = set()
+    for run in HEX32_RUN.finditer(data):
+        found.update(run.group().decode("ascii").split())
+    return found
 
 
 def extract_moduli_from_dll(path: str) -> dict[int, list[str]]:
@@ -271,7 +383,7 @@ def activate_dll_moduli(dll_path: str) -> None:
     """Replace the hardcoded verification keys with everything extracted
     from the given assembly, and report the cross-check against the
     hardcoded constants."""
-    global active_full_profiles, active_trial_moduli
+    global active_full_profiles, active_trial_moduli, active_blacklist
     extracted = extract_moduli_from_dll(dll_path)
     print(f"-- RSA public moduli extracted from {dll_path} --")
     if not extracted:
@@ -296,20 +408,25 @@ def activate_dll_moduli(dll_path: str) -> None:
     active_trial_moduli = [
         (b64, h) for b64 in extracted.get(256, []) for h in ("SHA256", "SHA1")
     ]
+    active_blacklist = extract_blacklist_from_dll(dll_path)
+    print(f"-- Maps.data username blacklist: {len(active_blacklist)} MD5 entries loaded --")
 
 
 def _reconstruct_check_bytes(obj: dict, original_json_text: str):
-    """Round-trip self-check, then re-emit without Signature."""
-    rt = emit_jsonnet(obj)
-    roundtrip_ok = rt.encode("utf-8") == original_json_text.encode("utf-8")
-    stripped = {k: v for k, v in obj.items() if k != "Signature" and v is not None}
-    return emit_jsonnet(stripped).encode("utf-8"), roundtrip_ok
+    """Three views: raw round-trip (container fidelity), engine normalization
+    (is the key in canonical typed form?), and the actual GetCheckBytes
+    (normalization minus Signature) the RSA check runs against."""
+    raw = original_json_text.encode("utf-8")
+    roundtrip_ok = emit_jsonnet(obj).encode("utf-8") == raw
+    canonical_ok = emit_jsonnet(normalize_full_key(obj)).encode("utf-8") == raw
+    check = emit_jsonnet(normalize_full_key(obj, drop_signature=True)).encode("utf-8")
+    return check, roundtrip_ok, canonical_ok
 
 
 # ---------------------------------------------------------------------------
 def inspect_full_key(key_text: str, build_date: datetime | None) -> int:
     print("Detected: FULL license key (StiLicense.Key)")
-    raw = base64.b64decode(key_text)
+    raw = strict_b64decode(key_text)
 
     plaintext = None
     for enc in ("utf-8", "utf-16-le"):  # PasswordDeriveBytes encoding quirk fallback
@@ -346,15 +463,17 @@ def inspect_full_key(key_text: str, build_date: datetime | None) -> int:
     if not signature_b64:
         print("\nSignature: MISSING -> treated as unlicensed by the engine")
         return 1
-    signature = base64.b64decode(signature_b64)
+    signature = strict_b64decode(signature_b64)
     candidates = active_full_profiles.get(len(signature))
     if not candidates:
         print(f"\nSignature: {len(signature)} bytes "
               f"(no {len(signature) * 8}-bit verification key loaded)")
         return 1
 
-    check_bytes, roundtrip_ok = _reconstruct_check_bytes(obj, json_text)
+    check_bytes, roundtrip_ok, canonical_ok = _reconstruct_check_bytes(obj, json_text)
     print(f"\nSigned payload reconstruction: {'byte-exact' if roundtrip_ok else 'MISMATCH (signature verdict unreliable)'}")
+    print(f"Engine-normalized form (GetCheckBytes typed view): "
+          f"{'byte-identical (canonical key)' if canonical_ok else 'DIFFERS (non-canonical key)'}")
     if roundtrip_ok:
         ok = False
         matched = None
@@ -371,6 +490,23 @@ def inspect_full_key(key_text: str, build_date: datetime | None) -> int:
     else:
         ok = False
 
+    # Engine gate: StiLicense.IsValidUserName (empty or blacklisted -> reject)
+    user_name = obj.get("UserName")
+    if not isinstance(user_name, str) or not user_name.strip():
+        print("UserName check: EMPTY -> the engine rejects this key")
+        user_ok = False
+    elif active_blacklist is None:
+        print(f"UserName check: not verifiable (pass --dll to extract the "
+              f"Maps.data blacklist; MD5 would be "
+              f"{hashlib.md5(user_name.strip().lower().encode('utf-8')).hexdigest()})")
+        user_ok = True
+    else:
+        digest = hashlib.md5(user_name.strip().lower().encode("utf-8")).hexdigest()
+        blacklisted = digest in active_blacklist
+        print(f"UserName check: MD5 {digest} "
+              f"{'BLACKLISTED -> the engine rejects this key' if blacklisted else 'not blacklisted'}")
+        user_ok = not blacklisted
+
     # Entitlement mirror: StiLicenseKeyValidator.IsValidOnNetFramework
     if build_date:
         products = obj.get("Products") or []
@@ -382,17 +518,19 @@ def inspect_full_key(key_text: str, build_date: datetime | None) -> int:
         ]
         verdict = "covers" if covered else "does NOT cover"
         print(f"Entitlement vs build {build_date.date()}: {verdict} this .NET Framework library version")
-    print("\nNotes: username blacklist (Maps/data) not included in this check;")
-    print("the engine also re-verifies the signature at export time.")
-    return 0 if ok else 1
+    print("\nNotes: the engine re-verifies the signature at export time;")
+    print("username blacklist needs --dll to be extracted from the assembly.")
+    return 0 if (ok and user_ok) else 1
 
 
 def inspect_trial_key(key_text: str) -> int:
     print("Detected: TRIAL license key (STIT1:)")
-    blob = base64.b64decode(key_text[len(TRIAL_PREFIX):])
+    blob = strict_b64decode(key_text[len(TRIAL_PREFIX):])
     if len(blob) < 84:
         raise InspectionError("trial blob malformed (too short)")
     version = blob[0]
+    if version != 1:
+        raise InspectionError(f"unsupported trial blob version: {version}")
     salt, iv = blob[4:20], blob[20:36]
     ct = blob[36:-32]
     tag = blob[-32:]
@@ -416,9 +554,13 @@ def inspect_trial_key(key_text: str) -> int:
     print(f"  StartDate: {start.isoformat() if start else '?'}")
     print(f"  EndDate:   {end.isoformat() if end else '?'}")
 
-    signature = base64.b64decode(obj.get("Signature", "")) if obj.get("Signature") else b""
-    check_bytes, roundtrip_ok = _reconstruct_check_bytes(obj, json_text)
+    signature = strict_b64decode(obj["Signature"]) if obj.get("Signature") else b""
+    roundtrip_ok = emit_jsonnet(obj).encode("utf-8") == json_text.encode("utf-8")
+    canonical_ok = emit_jsonnet(normalize_trial_key(obj)).encode("utf-8") == json_text.encode("utf-8")
+    check_bytes = emit_jsonnet(normalize_trial_key(obj, drop_signature=True)).encode("utf-8")
     print(f"\nSigned payload reconstruction: {'byte-exact' if roundtrip_ok else 'MISMATCH'}")
+    print(f"Engine-normalized form (GetCheckBytes typed view): "
+          f"{'byte-identical (canonical key)' if canonical_ok else 'DIFFERS (non-canonical key)'}")
     ok = False
     if roundtrip_ok and signature:
         matched = None
@@ -435,22 +577,30 @@ def inspect_trial_key(key_text: str) -> int:
                   f"loaded trial key(s)")
 
     now = datetime.now(timezone.utc)
+    # StiTrialLicenseValidator.IsValidPeriod: non-default dates, start < end,
+    # start <= UtcNow + 7d. StiTrialState.GetPhase: expired/reminder/silent.
+    period_ok = bool(start and end) and start < end and start <= now + timedelta(days=7)
     if start and end:
-        period_ok = start < end and start <= now + timedelta(days=7)
         if now >= end:
             phase = "Expired"
-        elif (end - now) <= timedelta(days=15):
-            phase = "Reminder"
+            days_left = 0  # engine GetDaysLeft clamps to 0 once expired
         else:
-            phase = "Silent"
-        print(f"Period checks (start<end, start<=now+7d): {'OK' if period_ok else 'FAIL'}; phase: {phase}")
+            days_left = math.ceil((end - now).total_seconds() / 86400)
+            phase = "Reminder" if (end - now) <= timedelta(days=15) else "Silent"
+        print(f"Period checks (start<end, start<=now+7d): {'OK' if period_ok else 'FAIL'}; "
+              f"phase: {phase} ({days_left}d left)")
+    else:
+        print("Period checks: FAIL (missing/unparseable dates -> engine rejects)")
     return 0 if ok else 1
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Inspect an existing Stimulsoft license key")
     ap.add_argument("key", nargs="?", help="key string, or path to a file containing it")
-    ap.add_argument("--build-date", help="library build date YYYY-MM-DD for entitlement check")
+    ap.add_argument("--build-date",
+                    help=f"library build date YYYY-MM-DD for the entitlement check "
+                         f"(default: StiVersion.Created = {STI_VERSION_CREATED.date().isoformat()}, "
+                         f"hardcoded in Stimulsoft.Base 2026.3.2)")
     ap.add_argument("--dll", metavar="ASSEMBLY",
                     help="verify against RSA public moduli extracted from this "
                          "Stimulsoft.Base.dll; without a key, print the extraction only")
@@ -469,7 +619,7 @@ def main() -> int:
     except (OSError, UnicodeDecodeError):
         key_text = args.key.strip()
 
-    build_date = None
+    build_date = STI_VERSION_CREATED  # StiVersion.Created anchor by default
     if args.build_date:
         build_date = datetime.strptime(args.build_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
 
