@@ -32,7 +32,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-MS_DATE_RE = re.compile(r"^/Date\((\d+)([+-]\d{4})?\)/$")
+MS_DATE_RE = re.compile(r"^/Date\((-?\d+)([+-]\d{4})?\)/$")
 DOTNET_EPOCH = datetime(1, 1, 1, tzinfo=timezone.utc)
 UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -44,27 +44,36 @@ DOTNET_EPOCH_MS = -62135596800000
 class MSDate:
     """A Json.NET Microsoft-format date instant.
 
-    `ms` is milliseconds since the Unix epoch (UTC). `offset_minutes`
-    mirrors the DateTime Kind semantics: None ==Utc/Unspecified (written
-    without an offset), otherwise the +HHMM suffix written for Local
-    kind values is preserved through round-trips.
+    `ms` is milliseconds since the Unix epoch (UTC). `local` mirrors the
+    DateTime Kind semantics: a value parsed with a +HHMM suffix has
+    Kind=Local, and Json.NET re-emits it with the WRITER machine's local
+    UTC offset at that instant (differentially confirmed); UTC/Unspecified
+    values are written without an offset.
     """
     ms: int
-    offset_minutes: int | None = None
+    local: bool = False
 
     def to_datetime(self) -> datetime:
         return UNIX_EPOCH + timedelta(milliseconds=self.ms)
 
     @staticmethod
-    def from_datetime(dt: datetime, offset_minutes: int | None = None) -> "MSDate":
+    def from_datetime(dt: datetime, local: bool = False) -> "MSDate":
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         ms = int((dt - UNIX_EPOCH) / timedelta(milliseconds=1))
-        return MSDate(ms, offset_minutes)
+        return MSDate(ms, local)
 
     @staticmethod
     def dotnet_default() -> "MSDate":
         return MSDate(DOTNET_EPOCH_MS)
+
+
+def _local_offset_minutes(ms: int) -> int:
+    """The local timezone's UTC offset at the given instant, the way
+    Json.NET appends it for Kind=Local dates."""
+    local = datetime.fromtimestamp(ms / 1000).astimezone()
+    offset = local.utcoffset()
+    return int(offset.total_seconds() // 60)
 
 
 def parse_ms_date(value) -> MSDate | None:
@@ -73,18 +82,15 @@ def parse_ms_date(value) -> MSDate | None:
     m = MS_DATE_RE.match(value)
     if not m:
         return None
-    offset = None
-    if m.group(2):
-        sign = -1 if m.group(2)[0] == "-" else 1
-        offset = sign * (int(m.group(2)[1:3]) * 60 + int(m.group(2)[3:5]))
-    return MSDate(int(m.group(1)), offset)
+    return MSDate(int(m.group(1)), local=m.group(2) is not None)
 
 
 def ms_date_to_string(d: MSDate) -> str:
     text = f"/Date({d.ms}"
-    if d.offset_minutes is not None:
-        sign = "-" if d.offset_minutes < 0 else "+"
-        minutes = abs(d.offset_minutes)
+    if d.local:
+        offset_minutes = _local_offset_minutes(d.ms)
+        sign = "-" if offset_minutes < 0 else "+"
+        minutes = abs(offset_minutes)
         text += f"{sign}{minutes // 60:02d}{minutes % 60:02d}"
     return text + ")/"
 

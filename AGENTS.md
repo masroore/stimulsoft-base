@@ -4,13 +4,22 @@
 
 Single-file .NET 10 console application (`Program.cs`) demonstrating the Stimulsoft Reports engine (`Stimulsoft.Reports.Engine` 2026.3.2): builds an in-memory `DataTable`, constructs a report template in code (title, header band, data band, footer band), renders it, and exports PDF + PNG to `output/`.
 
+Additionally hosts a licensing-research area (all key material is generated locally; nothing interoperates with vendor-issued keys):
+
+- `tools/licensing/sti_key_inspector.py` — read-only inspector for existing license keys.
+- `tools/licensing/licensing_sim.py` — educational simulator that mints keys in the vendor format signed by its own RSA anchors.
+- `src/sti_licensing/` — `sti-licensing` Python package (src layout, `pyproject.toml` at root): byte-faithful port of the Stimulsoft.Base licensing system for analysis and differential comparison. See `src/sti_licensing/README.md`.
+- `src/sti_diff_runner/` — .NET 10 console host that calls the genuine Stimulsoft.Base.dll (public APIs + reflected internals) over a JSONL stdin protocol; driven by `PYTHONPATH=src python -m sti_licensing.diff`.
+
 ## Commands
 
 - Run: `dotnet run`
 - Build: `dotnet build`
 - Output files land in `output/` (created at runtime, relative to working directory).
+- Differential licensing tests: `dotnet build src/sti_diff_runner/StiDiffRunner.csproj` then `PYTHONPATH=src python -m sti_licensing.diff` (expects the NuGet-cached Stimulsoft.Base.dll; override with `--dll`).
+- Analyze a key with the port: `PYTHONPATH=src python -m sti_licensing <keyfile> [--dll Stimulsoft.Base.dll]`.
 
-No test project, linter, or CI config exists in this repo.
+No test project, linter, or CI config exists in this repo beyond the differential harness.
 
 ## Project configuration
 

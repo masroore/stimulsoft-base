@@ -137,7 +137,13 @@ class StiLicenseKey:
     # -- population (JsonConvert.PopulateObject semantics) ---------------
     @staticmethod
     def from_json(data: dict) -> "StiLicenseKey":
+        # DefaultValueHandling.Populate: members missing from the JSON are
+        # populated with their .NET defaults (default(T) / [DefaultValue]),
+        # overriding the constructor -- value types become 0001-01-01.
         key = StiLicenseKey()
+        key.activation_date = MSDate.dotnet_default()
+        key.owner = ""
+        key.user_name = ""
         raw = data.get("ActivationDate")
         if isinstance(raw, MSDate):
             key.activation_date = raw
@@ -244,7 +250,8 @@ class StiLicenseKey:
 
     def get_signature_bytes(self) -> bytes:
         if not self.signature:
-            return b""
+            # Convert.FromBase64String(null) / empty -> engine throws
+            raise ValueError("Signature is null or empty")
         return from_base64_string(self.signature)
 
     @property
@@ -329,7 +336,9 @@ class StiTrialLicenseKey:
 
     def get_signature_bytes(self) -> bytes:
         if not self.signature:
-            return b""
+            # StiTrialLicenseKey.GetSignatureBytes returns null for a null
+            # Signature, and any consumer (like the engine) dereferences it
+            raise ValueError("Signature is null or empty")
         return from_base64_string(self.signature)
 
     def _now(self) -> datetime:

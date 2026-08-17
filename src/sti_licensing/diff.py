@@ -48,7 +48,7 @@ from .crypto import (
 )
 from .id_protection import protect as id_protect
 from .id_protection import unprotect as id_unprotect
-from .jsonnet import MSDate
+from .jsonnet import MSDate, dumps
 from .models import StiLicenseKey, StiLicenseProduct, StiTrialLicenseKey
 from .products import STI_VERSION_CREATED
 
@@ -446,7 +446,7 @@ def main(argv: list[str] | None = None) -> int:
     vectors = build_vectors(anchors)
     runner = Runner(Path(args.runner))
     try:
-        commands = [{"id": i, "cmd": "ping"}]
+        commands: list[dict] = [{"id": -1, "cmd": "ping"}]
         for i, (label, kind, payload) in enumerate(vectors):
             cmd = "analyze-trial" if kind == "trial" else "analyze-full"
             commands.append({"id": i, "cmd": cmd, "key": payload})
