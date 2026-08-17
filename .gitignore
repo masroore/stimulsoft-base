@@ -102,3 +102,6 @@ venv.bak/
 .vscode/
 .github/copilot/
 *.code-workspace
+
+# ---- Git worktrees ----
+.worktrees/
