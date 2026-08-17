@@ -8,7 +8,6 @@ license keys exactly like the engine, and -- via sti_licensing.diff --
 compare its own verdicts against the real assembly running in a .NET host.
 """
 from .blacklist import extract_blacklist_from_dll, blacklist_from_resource_text
-from .creator import Anchor, Anchors, mint_full_key, mint_trial_key
 from .crypto import (
     FULL_STIK,
     HELPER_STIK,
@@ -47,6 +46,18 @@ from .validators import (
 )
 
 __version__ = "0.1.0"
+
+__version__ = "0.1.0"
+
+
+def __getattr__(name):
+    # Lazy re-export so `python -m sti_licensing.creator` never triggers a
+    # double import of the module.
+    if name in ("Anchor", "Anchors", "mint_full_key", "mint_trial_key"):
+        from . import creator
+        return getattr(creator, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = [
     "MSDate", "STI_VERSION_CREATED", "CryptographicError", "StiLicenseError",
