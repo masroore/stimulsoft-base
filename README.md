@@ -55,6 +55,12 @@ anchors; nothing interoperates with vendor-issued keys.
 - `tools/licensing/licensing_sim.py` — educational simulator that mints keys
   in the vendor format, signed by its own RSA anchors. Keys are structurally
   identical to vendor keys but never pass the engine's signature check.
+- `tools/licensing/patch_dll_with_public_key.py` — rewrites the RSA
+  verification moduli embedded as UTF-16LE base64 literals in a
+  `Stimulsoft.Base.dll` with a public key you supply (e.g. one of this repo's
+  sim anchors). Own the 4096-bit (full-key), 1024-bit (full-key, SHA-1) and
+  2048-bit (trial) profiles by patching each with a matching-size key. Run
+  once per profile; `--list` inspects without writing.
 - `src/sti_licensing/` — `sti-licensing` Python package (src layout,
   `pyproject.toml` at repo root): a byte-faithful port of the
   `Stimulsoft.Base` licensing system for analysis and differential
