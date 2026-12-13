@@ -12,9 +12,12 @@
   </ItemGroup>
 
   <!-- src/ holds the separate licensing-research projects (Python package +
-       StiDiffRunner host); keep them out of this app's compilation. -->
+       StiDiffRunner host); samples/ holds per-framework WinForms demos with their own
+       project files. Keep both out of this app's compilation - the default **/*.cs glob
+       would otherwise pull their sources in (and fail: they need WinForms). -->
   <ItemGroup>
     <Compile Remove="src/**/*.cs" />
+    <Compile Remove="samples/**/*.cs" />
     <Compile Remove="decomp/**/*.cs;decomp2/**/*.cs;decomp3/**/*.cs;staging/**/*.cs;tmp_probe/**/*.cs" />
   </ItemGroup>
 
