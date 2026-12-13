@@ -13,9 +13,9 @@
     <AssemblyName>Stimulsoft.Patch</AssemblyName>
 
     <!-- Single source of truth: the Stimulsoft engine version this patch is built and
-         verified against. It drives the package reference, the package/assembly version
-         and the runtime baseline reported by StiPatcher.VerifiedEngineVersion, so those
-         cannot drift apart. A patch release that does not change the engine baseline
+         verified against. It drives the vendored reference assemblies, the package/assembly
+         version and the runtime baseline reported by StiPatcher.VerifiedEngineVersion, so
+         those cannot drift apart. A patch release that does not change the engine baseline
          bumps the revision instead (e.g. 2026.4.4.1). -->
     <StimulsoftBaseline>2026.4.4</StimulsoftBaseline>
 
@@ -33,7 +33,7 @@
     <IsPackable>true</IsPackable>
     <PackageId>Stimulsoft.Patch</PackageId>
     <Title>Stimulsoft.Patch - trial removal for Stimulsoft Reports</Title>
-    <Description>Removes the Stimulsoft Reports trial mechanism (watermark, trial clock, seat lock-out and the designer's self-check) at runtime through Harmony patches, with no license key. Exports are the engine's ordinary licensed output; nothing is stripped or post-processed. Targets .NET 10 and .NET Framework 4.7.2, and is versioned by the Stimulsoft.Reports.Engine baseline it was verified against. Package contains no Stimulsoft assemblies.</Description>
+    <Description>Removes the Stimulsoft Reports trial mechanism (watermark, trial clock, seat lock-out and the designer's self-check) at runtime through Harmony patches, with no license key. Exports are the engine's ordinary licensed output; nothing is stripped or post-processed. Targets .NET 10 and .NET Framework 4.7.2, ships its own Harmony runtime and is versioned by the Stimulsoft.Reports.Engine baseline it was verified against. Package contains no Stimulsoft assemblies; the host application supplies the engine.</Description>
     <Authors>Masroor Ehsan</Authors>
     <Copyright>Copyright (c) 2026 Masroor Ehsan</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -42,25 +42,50 @@
     <PackageProjectUrl>https://github.com/masroore/stimulsoft-base</PackageProjectUrl>
     <RepositoryUrl>https://github.com/masroore/stimulsoft-base.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <PackageTags>stimulsoft;reports;harmony;licensing;trial;watermark</PackageTags>
     <PackageReleaseNotes>See https://github.com/masroore/stimulsoft-base/blob/master/src/Stimulsoft.Patch/README.md and the repository history.</PackageReleaseNotes>
   </PropertyGroup>
 
-  <!-- Reproducible, debuggable package: deterministic output, embedded PDBs and
-       SourceLink so consumers can step into this library from a .snupkg. -->
+  <!-- Reproducible, debuggable package: deterministic output and a symbol package. -->
   <PropertyGroup>
     <Deterministic>true</Deterministic>
-    <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+    <!-- Harmony is added per target framework while packing (see the target below). -->
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);AddHarmonyToPackage</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
 
+  <!-- Self-contained build: the reference assemblies are vendored under libs/ so the
+       folder restores and compiles without a NuGet feed or a populated package cache.
+       Stimulsoft.Base is compile-time only (the host app supplies the engine at runtime);
+       Harmony is a real runtime dependency and is packed into the package. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <Reference Include="0Harmony">
+      <HintPath>libs\net10.0\0Harmony.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Stimulsoft.Base">
+      <HintPath>libs\net10.0\Stimulsoft.Base.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <Reference Include="0Harmony">
+      <HintPath>libs\net472\0Harmony.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Stimulsoft.Base">
+      <HintPath>libs\net472\Stimulsoft.Base.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Keep the vendored assemblies out of @(None): RAR treats None/Content DLLs as
+       candidate assemblies and would resolve the other target framework's copy. -->
   <ItemGroup>
-    <PackageReference Include="Lib.Harmony" Version="2.4.3" />
-    <PackageReference Include="Stimulsoft.Reports.Engine" Version="$(StimulsoftBaseline)" />
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.400" PrivateAssets="all" />
+    <None Remove="libs\**\*.dll" />
   </ItemGroup>
 
   <ItemGroup>
@@ -72,7 +97,16 @@
   <ItemGroup>
     <!-- Ship the package documentation and the license inside the .nupkg. -->
     <None Include="README.md" Pack="true" PackagePath="\" />
-    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+    <None Include="LICENSE" Pack="true" PackagePath="\" />
   </ItemGroup>
+
+  <!-- Pack the matching Harmony build next to each framework's assembly. Added during
+       packing only, so the vendored DLLs never take part in assembly resolution. -->
+  <Target Name="AddHarmonyToPackage">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="libs\$(TargetFramework)\0Harmony.dll"
+                              PackagePath="lib\$(TargetFramework)" />
+    </ItemGroup>
+  </Target>
 
 </Project>

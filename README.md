@@ -20,7 +20,7 @@ anchors; nothing here interoperates with vendor-issued keys.
 
 ```
 Program.cs                     Demo entry: applies the patch, then renders/exports
-src/Stimulsoft.Patch/          Reusable patcher library (net10.0;net472, NuGet package)
+src/Stimulsoft.Patch/          Self-contained patcher library (net10.0;net472, vendored libs/)
 src/harmony_test/              Demo runner, root-cause write-up, 4.7.2 harness
 src/export_matrix/             Exports every format and scans for trial artifacts
 src/sti_licensing/             sti-licensing Python package (see its README)
@@ -56,13 +56,17 @@ limits are: [`src/harmony_test/HANDOFF.md`](src/harmony_test/HANDOFF.md).
 
 ## Using the patcher in another project
 
-`src/Stimulsoft.Patch` is a self-contained NuGet library (`net10.0` + `net472`) with
-package README, license and symbols. Pack it, then reference it like any other package:
+`src/Stimulsoft.Patch` is a self-contained NuGet library (`net10.0` + `net472`) with its
+reference assemblies vendored under `libs/`, so it builds with the .NET SDK alone. Pack
+it, then reference it like any other package:
 
 ```bash
 dotnet pack src/Stimulsoft.Patch/Stimulsoft.Patch.csproj -c Release -o artifacts
 dotnet add package Stimulsoft.Patch --version 2026.4.4 --source ./artifacts
 ```
+
+The package has no NuGet dependencies (it ships Harmony), so the application keeps its own
+`Stimulsoft.Reports.Engine` reference — which is what the patch operates on at runtime.
 
 Call `StiPatcher.Apply()` once at startup, before the first `StiReport`, and check the
 result:

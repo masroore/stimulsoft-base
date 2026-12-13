@@ -36,10 +36,10 @@ public static class StiPatcher
     /// The engine version the patch targets were validated against.
     /// </summary>
     /// <remarks>
-    /// The library is not pinned to this version at runtime: <c>PackageReference</c>
-    /// treats the version as a minimum, so a host that references a newer
-    /// <c>Stimulsoft.Reports.Engine</c> resolves its own copy and the patch loads against
-    /// it. This value records what was verified, so a mismatch can be reported instead of
+    /// The library is not pinned to this version at runtime: it compiles against the
+    /// reference assemblies vendored under <c>libs/</c>, and a host that references a newer
+    /// <c>Stimulsoft.Reports.Engine</c> loads its own copy, so the patch binds to that.
+    /// This value records what was verified, so a mismatch can be reported instead of
     /// silently trusted.
     ///
     /// It is read from the assembly's <c>StimulsoftBaseline</c> metadata, which is the

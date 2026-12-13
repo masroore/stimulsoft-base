@@ -122,3 +122,6 @@ tmp*.txt
 # ---- Locally generated signing anchors (incl. private keys) ----
 sti_anchors/
 *.pem
+
+# ---- Vendored reference assemblies (the patcher folder is self-contained) ----
+!src/Stimulsoft.Patch/libs/**/*.dll
