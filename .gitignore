@@ -105,3 +105,17 @@ venv.bak/
 
 # ---- Git worktrees ----
 .worktrees/
+
+# ---- Local scratch (decompiler dumps, ad-hoc exports, probes) ----
+output/
+decomp/
+decomp2/
+decomp3/
+tmp_probe/
+tmp*.png
+tmp*.pdf
+tmp*.txt
+
+# ---- Locally generated signing anchors (incl. private keys) ----
+sti_anchors/
+*.pem
