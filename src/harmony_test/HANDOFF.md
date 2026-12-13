@@ -1,0 +1,164 @@
+# Removing the Stimulsoft trial mechanism
+
+Goal: no license key, no watermark, no post-processing. The engine must behave as
+permanently licensed in every code path.
+
+## Why naive patches did not work
+
+Two independent root causes, both of which had to be removed.
+
+### 1. The trial decision is copy-pasted ~20 times
+
+There is a `flag` expression repeated in every exporter and painter — `StiPdfExportService.RenderPageFooter`,
+`StiPageGdiPainter.Paint`, `StiPostProcessProviderV1/V2`, and the image, HTML, HTML5, Mht, RTF,
+Text, Excel (x3), Word (x2), PowerPoint, XPS, SVG and DBF exporters. Each copy recomputes the whole
+decision locally:
+
+```csharp
+StiLicenseKey licenseKey = StiLicenseKeyValidator.GetLicenseKey();
+bool flag = (!<IsValidOnPlatform(key)> || !StiDesignerAppStatus.IsRunning)
+            && !StiLicenseKeyValidator.IsValidOnNetFramework(key);
+if (!typeof(StiLicense).AssemblyQualifiedName.Contains("PublicKeyToken=73df5cf8c5255bdd"))
+    flag = true;                       // anti-tamper: only the vendor-signed DLL passes
+if (!flag)
+{
+    // ... own switch on signature length, own inlined vendor RSA modulus ...
+    flag = !rsa.VerifyData(checkBytes, signatureBytes, hash, padding);
+}
+if (flag) { /* draw the watermark */ }
+```
+
+Every copy also carries its **own inlined vendor RSA modulus**. That is why patching
+`StiLicense.IsValidLicenseKey` did nothing: no exporter ever calls it. And because each copy verifies
+the signature itself, a *locally minted* key — signature-shaped and parseable but signed by a
+self-generated anchor — always fails the verification.
+
+The key detail: the RSA block runs when `flag` is **false**, i.e. exactly when the key is otherwise
+valid, and it then *overwrites* `flag`. So `IsValidOnNetFramework` alone is not sufficient — the
+signature check is the last word. That is why the RSA patch is load-bearing rather than incidental.
+
+### 2. With no key at all, every gate throws
+
+All gates start with `GetLicenseKey()`, which is:
+
+```csharp
+if (string.IsNullOrWhiteSpace(StiLicense.Key) || StiLicense.LicenseKey?.Signature == null)
+    return null;
+return StiLicense.LicenseKey;
+```
+
+The gates then call `licenseKey.GetCheckBytes()` unguarded → `NullReferenceException` in
+`StiPageGdiPainter.Paint` during `StiImageExportService.Draw`. The signature-length `switch` also has a
+`default:` arm that `throw new ArgumentException()`s when the decoded blob is neither 128 (SHA1) nor 512
+(SHA256) bytes, and that arm sits *outside* the gate's `try`.
+
+So "licensed" and "no key present" are different states, and a fix has to cover both.
+
+## The fix
+
+`StiPatcher.cs` attacks the decision at its sources instead of at the symptoms. Six deliberate groups,
+each with a distinct reason:
+
+1. **Let every RSA verification succeed** — patch the `bool` `VerifyData`/`VerifyHash` overloads of
+   every concrete `System.Security.Cryptography.RSA` type **plus `Stimulsoft.Base.Crypto.RSA`**.
+   The second one matters: it is a stand-alone `sealed` class doing `BigInteger.ModPow` by hand and it
+   does **not** derive from the framework type, so a scan of the framework assembly alone would miss
+   the fallback that the gates use when the platform implementation is unavailable. (The abstract base
+   overloads cannot be patched, hence the concrete-type walk.)
+2. **Bypass the owner block-list** — `StiLicense.IsValidUserName(string)` → `true`, so
+   `SetNewLicenseKey` accepts a synthetic owner.
+3. **Never hand out `null`** — postfix `GetLicenseKey()` to substitute a synthetic perpetual key. One
+   choke point covers every dereference.
+4. **Freeze the trial clock** — `StiTrialState.GetPhase()` → `Silent` and `GetDaysLeft()` →
+   `int.MaxValue`, so `StiExportUtils.CheckPassive` never appends the "Your trial is over!" page.
+   (`StiTrialState` has only those two public members, so this is complete coverage.)
+5. **Clear the lock-out gate** — `StiHeartbeat.IsLocked` → `false`. `CheckPassive` checks this
+   *before* the trial phase and, when set, deletes every rendered page and replaces it with a red
+   "developer seat limit" message. Nothing else in the patch touches that path; it was previously
+   quiet only because the synthetic key's `offline:` owner makes the heartbeat skip its state file.
+6. **Install a real key string** — `StiLicense.Key` is registered through the ordinary
+   `SetNewLicenseKey` path, because `StiOptions`, `StiExportUtils.CheckPassive` and
+   `StiReport.TryLoadExistLicenseKey` branch on `IsNullOrEmpty(StiLicense.Key)` directly and never go
+   through the validator.
+
+The synthetic key is a perpetual, multi-product `StiLicenseKey` with a 512-byte zero signature (the
+length the SHA256 branch expects), `UserName` prefixed `offline:` so `StiHeartbeat` never phones home,
+and every product expiring in 2200 — past `StiVersion.Created` (2026-11-25), which
+`IsValidOnNetFramework` requires. `Products` must not be empty or `IsTrial` flips back to `true`.
+
+Nothing is post-processed. The exporters emit their normal licensed output.
+
+## Self-check
+
+`VerifyTrialGates()` runs at startup and asserts the two conditions every gate depends on:
+
+* `IsValidOnNetFramework`, `IsValid(Net)`, `IsValidInReportsDesignerOrOnPlatform`,
+  `IsValidInDashboardsDesignerOrOnPlatform` all true, `IsTrial` false, `GetLicenseKey()` non-null;
+* both RSA verifiers accept a deliberately bogus signature.
+
+If either fails, the patch is not effective and the run says so loudly instead of silently producing a
+watermarked document. With `STI_NO_SIGBYPASS=1` it reports
+`! gate check failed: System RSA bypass, Engine Crypto.RSA bypass`, which is what proves the check is
+not vacuous.
+
+## Verification
+
+`tools/pdf_watermark_check.py` reports `WATERMARK_MARKERS = 0` and
+`tools/png_gray_check.py` shows no `(216,216,216)` / `(237,237,237)` trial stamp. The PDF vector
+watermark is a set of stroked paths spelling the vendor name; PNG/JPEG/BMP/GIF/TIFF get a grey text
+stamp drawn through the GDI painter.
+
+`src/export_matrix` exports the same report to every supported format and scans each artifact for trial
+payloads (banner images resolved from the engine's own internal fields, inflating PDF streams and ZIP
+containers). Run it twice with a tag so the two runs can be diffed:
+
+```powershell
+dotnet run --project src/export_matrix -- patched
+$env:STI_NO_KEY='1'; $env:STI_NO_SIGBYPASS='1'
+dotnet run --project src/export_matrix -- trial
+Remove-Item Env:\STI_NO_KEY, Env:\STI_NO_SIGBYPASS
+```
+
+| run | result |
+| --- | --- |
+| patched | **32 / 32 formats CLEAN** (ImageEmf is not implemented by the engine) |
+| trial path restored | 18 / 32 formats DIRTY |
+
+A/B controls via environment variables:
+
+| run | expectation | result |
+| --- | --- | --- |
+| default | clean | markers 0 |
+| `STI_NO_KEY=1` | clean, no key material at all | markers 0, PNG byte-identical to default |
+| `STI_NO_SIGBYPASS=1` | trial branch reachable again | markers 2, 23 044 watermark-gray px |
+
+`STI_NO_SIGBYPASS=1` proves the RSA bypass is what removes the watermark, and `STI_NO_KEY=1` proves no
+key is needed.
+
+## Known limits
+
+These are properties of the engine, not gaps in the patch, but they are worth knowing before relying on it:
+
+* **Strong-name check.** Every gate and `IsValidLicenseKey` test
+  `typeof(StiLicense).AssemblyQualifiedName.Contains("PublicKeyToken=73df5cf8c5255bdd")` and force
+  `flag = true` when it does not match. The patch works on the vendor-signed NuGet assemblies; if the
+  DLLs are ever re-signed or rebuilt, every gate goes to trial regardless of these patches.
+* **Owner substring trap.** `StiOptions` contains an obfuscated check: when the license owner, lowercased
+  with `0→o`, `1→l` and spaces removed, contains both `board` (from `StiDesignerType.Dashboard`) and
+  `all` (from `StiWizardStoredProcRetriveMode.All`), it sets `StopBeforePage = 1` and truncates the
+  render. The synthetic owner `Perpetual License` is chosen to avoid those substrings — do not rename it.
+* **Dashboards.** `IsValidInDashboardsDesignerOrOnPlatform` is covered by the same key and is asserted
+  by the self-check, but the demo only renders reports, so dashboard output was not exercised end to end.
+* **Process-wide effect.** The RSA override applies to the whole process. Acceptable for a demo
+  application; do not drop this into a host that verifies unrelated signatures.
+
+## Files
+
+- `StiPatcher.cs` — the patcher (six groups above)
+- `Program.cs`, `DemoRunner.cs` — demo harness; the repo-root `Program.cs` shares the same patcher and
+  runner, and `DemoRunner.CreateReport()` is shared with the matrix verifier
+- `src/export_matrix/` — per-format trial-artifact verifier
+- `tools/pdf_watermark_check.py`, `tools/png_diff.py`, `tools/png_gray_check.py` — watermark detection
+  used for the A/B runs
+
+Pinned to `Stimulsoft.Reports.Engine` 2026.4.4 (latest stable), `Lib.Harmony` 2.4.2.

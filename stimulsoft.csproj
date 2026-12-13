@@ -8,13 +8,22 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Stimulsoft.Reports.Engine" Version="2026.3.2" />
+    <PackageReference Include="Lib.Harmony" Version="2.4.2" />
+    <PackageReference Include="Stimulsoft.Reports.Engine" Version="2026.4.4" />
   </ItemGroup>
 
   <!-- src/ holds the separate licensing-research projects (Python package +
        StiDiffRunner host); keep them out of this app's compilation. -->
   <ItemGroup>
     <Compile Remove="src/**/*.cs" />
+    <Compile Remove="decomp/**/*.cs;decomp2/**/*.cs;decomp3/**/*.cs;staging/**/*.cs;tmp_probe/**/*.cs" />
+  </ItemGroup>
+
+  <!-- The trial-removal patcher and the demo runner are shared with the
+       harmony_test harness project, so both apps render identically. -->
+  <ItemGroup>
+    <Compile Include="src/harmony_test/DemoRunner.cs" />
+    <Compile Include="src/harmony_test/StiPatcher.cs" />
   </ItemGroup>
 
 </Project>

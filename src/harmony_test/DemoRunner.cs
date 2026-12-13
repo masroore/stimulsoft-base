@@ -1,0 +1,126 @@
+using System.Data;
+using Stimulsoft.Base.Drawing;
+using Stimulsoft.Report;
+using Stimulsoft.Report.Components;
+using Stimulsoft.Report.Dictionary;
+using Stimulsoft.Report.Export;
+
+namespace HarmonyTest;
+
+public static class DemoRunner
+{
+    /// <summary>
+    /// Builds the demo report without rendering it. Exposed so the export-matrix
+    /// verifier can export the identical document to every supported format.
+    /// </summary>
+    public static StiReport CreateReport()
+    {
+        // 1. Build an in-memory data source
+        var table = new DataTable("Products");
+        table.Columns.Add("Name", typeof(string));
+        table.Columns.Add("Price", typeof(decimal));
+        table.Columns.Add("Quantity", typeof(int));
+        table.Rows.Add("Laptop", 1299.99m, 12);
+        table.Rows.Add("Monitor", 349.50m, 25);
+        table.Rows.Add("Keyboard", 89.00m, 40);
+        table.Rows.Add("Mouse", 24.90m, 60);
+
+        // 2. Create a report and register the data
+        var report = new StiReport();
+        report.RegData("Products", table);
+
+        // For code-built reports the dictionary needs an explicit data source
+        // entry (name + columns), otherwise the compiled script cannot resolve
+        // the data source. Order matters: add to dictionary, attach the table,
+        // then fill the column definitions.
+        var dataSource = new StiDataTableSource("Products", "Products");
+        report.Dictionary.DataSources.Add(dataSource);
+        dataSource.DataTable = table;
+        dataSource.FillColumns();
+
+        // 3. Build a simple template in code
+        // Default page unit is inches; A4 = 8.27 x 11.69
+        var page = new StiPage(report)
+        {
+            Orientation = StiPageOrientation.Portrait,
+            PageWidth = 8.27,
+            PageHeight = 11.69
+        };
+        report.Pages.Add(page);
+
+        // Title (renders once at the top of the first page)
+        var title = new StiText(new RectangleD(0, 0, page.PageWidth, 0.5))
+        {
+            Text = "Products Report (Stimulsoft Engine Demo)"
+        };
+        page.Components.Add(title);
+
+        // Header band (column captions)
+        var headerBand = new StiHeaderBand { Name = "HeaderBand", Height = 0.3 };
+        page.Components.Add(headerBand);
+
+        headerBand.Components.Add(new StiText(new RectangleD(0, 0, 4, 0.3)) { Text = "Name" });
+        headerBand.Components.Add(new StiText(new RectangleD(4, 0, 2, 0.3)) { Text = "Price" });
+        headerBand.Components.Add(new StiText(new RectangleD(6, 0, 2, 0.3)) { Text = "Quantity" });
+
+        // Data band (one row per record)
+        var dataBand = new StiDataBand { Name = "DataBand", DataSourceName = "Products", Height = 0.25 };
+        page.Components.Add(dataBand);
+
+        dataBand.Components.Add(new StiText(new RectangleD(0, 0, 4, 0.25)) { Text = "{Products.Name}" });
+        dataBand.Components.Add(new StiText(new RectangleD(4, 0, 2, 0.25)) { Text = "{Products.Price}" });
+        dataBand.Components.Add(new StiText(new RectangleD(6, 0, 2, 0.25)) { Text = "{Products.Quantity}" });
+
+        // Footer band (total)
+        var footerBand = new StiFooterBand { Name = "FooterBand", Height = 0.3 };
+        page.Components.Add(footerBand);
+
+        footerBand.Components.Add(new StiText(new RectangleD(0, 0, page.PageWidth, 0.3))
+        {
+            Text = "Total price: {Sum(Products.Price)}"
+        });
+
+        return report;
+    }
+
+    public static void Run(bool hasLicenseKey)
+    {
+        Console.WriteLine("=== Stimulsoft Reports Engine Demo ===");
+        Console.WriteLine($"Engine version: {StiVersion.Version}");
+        Console.WriteLine(hasLicenseKey
+            ? "License key: set."
+            : "License key: none - relying solely on the patched trial gates.");
+
+        try
+        {
+            var report = CreateReport();
+
+            // No watermark cleanup happens here: StiPatcher removes the trial
+            // decision inside the engine, so the exporters emit their normal
+            // licensed output and nothing has to be stripped afterwards.
+            report.Render();
+            Console.WriteLine($"Rendered pages: {report.RenderedPages.Count}");
+
+            Directory.CreateDirectory("output");
+            var pdfPath = Path.Combine("output", "ProductsReport.pdf");
+            var pngPath = Path.Combine("output", "ProductsReport.png");
+
+            report.ExportDocument(StiExportFormat.Pdf, pdfPath);
+            var imageSettings = new StiImageExportSettings(StiImageType.Png)
+            {
+                ImageResolution = 96,
+                MultipleFiles = false,
+                PageRange = new StiPagesRange(1)
+            };
+            report.ExportDocument(StiExportFormat.ImagePng, pngPath, imageSettings);
+
+            Console.WriteLine($"PDF: {Path.GetFullPath(pdfPath)}");
+            Console.WriteLine($"PNG: {Path.GetFullPath(pngPath)}");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Demo failed: {ex.Message}");
+            Console.WriteLine(ex.StackTrace);
+        }
+    }
+}

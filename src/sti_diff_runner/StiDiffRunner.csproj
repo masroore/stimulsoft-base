@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Stimulsoft.Reports.Engine" Version="2026.3.2" />
+    <PackageReference Include="Stimulsoft.Reports.Engine" Version="2026.4.4" />
   </ItemGroup>
 
 </Project>
