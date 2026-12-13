@@ -12,7 +12,7 @@ Additionally hosts a licensing-research area (all key material is generated loca
 - `tools/licensing/licensing_sim.py` — educational simulator that mints keys in the vendor format signed by its own RSA anchors.
 - `src/sti_licensing/` — `sti-licensing` Python package (src layout, `pyproject.toml` at root): byte-faithful port of the Stimulsoft.Base licensing system for analysis and differential comparison. See `src/sti_licensing/README.md`.
 - `src/sti_diff_runner/` — .NET 10 console host that calls the genuine Stimulsoft.Base.dll (public APIs + reflected internals) over a JSONL stdin protocol; driven by `PYTHONPATH=src python -m sti_licensing.diff`.
-- `src/export_matrix/` — exports the demo report to every supported format and scans each artifact for trial payloads. Run twice with different tags (`patched` vs `STI_NO_KEY=1 STI_NO_SIGBYPASS=1`) to check the patcher across formats, not just PDF/PNG.
+- `src/export_matrix/` — exports the demo report to every supported format and scans each artifact for trial payloads. Targets `net10.0;net472`, so the sweep covers .NET Framework too. Run twice with different tags (`patched` vs `STI_NO_KEY=1 STI_NO_SIGBYPASS=1`); a dirty run is a negative control and its output directory is watermarked **by design**.
 
 ## Vendor documentation (MCP)
 

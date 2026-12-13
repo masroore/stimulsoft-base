@@ -121,8 +121,14 @@ Remove-Item Env:\STI_NO_KEY, Env:\STI_NO_SIGBYPASS
 
 | run | result |
 | --- | --- |
-| patched | **32 / 32 formats CLEAN** (ImageEmf is not implemented by the engine) |
-| trial path restored | 18 / 32 formats DIRTY |
+| .NET 10, patched | **32 / 32 formats CLEAN** (ImageEmf is not implemented there) |
+| .NET 10, trial control | 18 / 32 formats DIRTY |
+| .NET Framework 4.7.2, patched | **33 / 33 formats CLEAN** (EMF works on .NET Framework) |
+| .NET Framework 4.7.2, trial control | 19 / 33 formats DIRTY |
+
+A dirty run is a negative control, so its tag directory holds watermarked files on purpose. The
+verifier prints the absolute output path and a ``BY DESIGN`` warning whenever ``dirty > 0`` so those
+artifacts are never mistaken for product output.
 
 A/B controls via environment variables:
 
@@ -194,7 +200,8 @@ These are properties of the engine, not gaps in the patch, but they are worth kn
 - `tools/pdf_watermark_check.py`, `tools/pdf_pages.py`, `tools/png_diff.py`, `tools/png_gray_check.py`,
   `tools/png_rows.py` — watermark, page and layout detection used for the A/B runs
 
-`src/harmony_test` targets `net10.0;net472`; `src/export_matrix` and the repo-root demo target
-`net10.0` only (the matrix verifier uses `ZLibStream`, which .NET Framework lacks).
+`src/harmony_test` and `src/export_matrix` both target `net10.0;net472`, so the format sweep runs on
+either runtime; the verifier falls back to `DeflateStream` over the raw deflate body on .NET Framework,
+which has no `ZLibStream`. The repo-root demo stays `net10.0`.
 
 Pinned to `Stimulsoft.Reports.Engine` 2026.4.4 (latest stable), `Lib.Harmony` 2.4.2.

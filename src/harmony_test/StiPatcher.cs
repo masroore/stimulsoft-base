@@ -86,7 +86,8 @@ namespace harmony_test
         {
             if (Environment.GetEnvironmentVariable("STI_NO_SIGBYPASS") == "1")
             {
-                Console.WriteLine("[StiPatcher] RSA signature checks left unpatched (STI_NO_SIGBYPASS=1)");
+                Console.WriteLine("[StiPatcher] ! STI_NO_SIGBYPASS=1 - RSA checks left unpatched,");
+                Console.WriteLine("[StiPatcher] ! the trial watermark WILL be drawn (negative control only)");
                 return;
             }
 
@@ -275,7 +276,8 @@ namespace harmony_test
         {
             if (Environment.GetEnvironmentVariable("STI_NO_KEY") == "1")
             {
-                Console.WriteLine("[StiPatcher] StiLicense.Key left empty (STI_NO_KEY=1)");
+                Console.WriteLine("[StiPatcher] ! STI_NO_KEY=1 - StiLicense.Key left empty");
+                Console.WriteLine("[StiPatcher] ! (keyless run: only valid while the RSA bypass is active)");
                 return;
             }
 

@@ -20,7 +20,19 @@ namespace ExportMatrix;
 /// </remarks>
 public static class Program
 {
-    private sealed record Marker(string Name, string Kind, byte[][] Needles);
+    private sealed class Marker
+    {
+        public Marker(string name, string kind, byte[][] needles)
+        {
+            Name = name;
+            Kind = kind;
+            Needles = needles;
+        }
+
+        public string Name { get; }
+        public string Kind { get; }
+        public byte[][] Needles { get; }
+    }
 
     private static readonly StiExportFormat[] Formats =
     {
@@ -71,6 +83,7 @@ public static class Program
         var dir = Path.GetFullPath(Path.Combine("output", "matrix", tag));
         if (Directory.Exists(dir)) Directory.Delete(dir, true);
         Directory.CreateDirectory(dir);
+        Console.WriteLine($"[matrix:{tag}] output: {dir}");
 
         var report = DemoRunner.CreateReport();
         report.Render();
@@ -124,6 +137,13 @@ public static class Program
 
         Console.WriteLine();
         Console.WriteLine($"[matrix:{tag}] formats checked: {checkedCount}, dirty: {dirty}");
+        if (dirty > 0)
+        {
+            // Say this loudly: a dirty run is a negative control, and its artifacts are
+            // watermarked on purpose. Nobody should ship or inspect them as output.
+            Console.WriteLine($"[matrix:{tag}] NOTE: {dirty} artifact(s) contain trial watermarks BY DESIGN");
+            Console.WriteLine($"[matrix:{tag}] NOTE: this is the negative control - do not use {dir} as output");
+        }
         return dirty == 0 ? 0 : 1;
     }
 
@@ -241,9 +261,8 @@ public static class Program
             Buffer.BlockCopy(pdf, dataStart, slice, 0, slice.Length);
             try
             {
-                using var input = new MemoryStream(slice);
-                using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-                zlib.CopyTo(output);
+                var inflated = Inflate(slice);
+                output.Write(inflated, 0, inflated.Length);
             }
             catch
             {
@@ -254,6 +273,27 @@ public static class Program
         }
 
         return output.ToArray();
+    }
+
+    /// <summary>Decompresses a zlib (RFC 1950) payload on either runtime.</summary>
+    private static byte[] Inflate(byte[] data)
+    {
+#if NETFRAMEWORK
+        // .NET Framework has no ZLibStream: strip the 2-byte zlib header and
+        // hand the raw deflate body to DeflateStream.
+        if (data.Length < 3) return Array.Empty<byte>();
+        using var input = new MemoryStream(data, 2, data.Length - 2);
+        using var deflate = new DeflateStream(input, CompressionMode.Decompress);
+        using var result = new MemoryStream();
+        deflate.CopyTo(result);
+        return result.ToArray();
+#else
+        using var input = new MemoryStream(data);
+        using var zlib = new ZLibStream(input, CompressionMode.Decompress);
+        using var result = new MemoryStream();
+        zlib.CopyTo(result);
+        return result.ToArray();
+#endif
     }
 
     private static int IndexOf(byte[] haystack, byte[] needle, int from)
