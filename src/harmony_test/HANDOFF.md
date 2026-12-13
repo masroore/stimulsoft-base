@@ -197,6 +197,33 @@ Information/Warning/Error levels, trivially adapted to `ILogger`, Serilog or NLo
 web or desktop host should use `Trace` or `Sink` — writing to stdout is a console-only
 convenience. Because `Apply()` is idempotent, configure the log target before calling it.
 
+## Future engine versions
+
+The library does not have to be retargeted or rebuilt for a newer engine: a
+`PackageReference` version is a **minimum**, so an app referencing `2027.x` resolves that
+for the whole graph and this library loads against it.
+
+Correctness is best-effort rather than guaranteed, because the patch is name- and
+shape-based. What it depends on, and how each failure surfaces:
+
+* **Compile-time types** (`StiLicense`, `StiLicenseKey`, `StiLicenseProduct`,
+  `StiProductIdent`, `StiTrialPhase`, `StiHeartbeat`) — a rename is a build error, the
+  safe failure.
+* **Reflected members** (`StiLicenseKeyValidator.GetLicenseKey` and the `IsValid*`
+  family, `StiTrialState.GetPhase/GetDaysLeft`, `StiLicense.SetNewLicenseKey`,
+  `StiLicenseKey.EncryptToString`, `Stimulsoft.Base.Crypto.RSA`) — missing hooks are
+  recorded in `StiPatchResult.Failures` and logged at Error level, so `Apply()` reports
+  `Patched == false` instead of pretending.
+* **RSA verification going through `RSA.VerifyData/VerifyHash` in every gate** — this is
+  the one the self-check cannot prove. `SystemRsaBypassLive()` shows the RSA patch is
+  live, but not that every future gate uses RSA. Hence the runtime version guard below.
+
+`StiPatchResult.EngineVersion` / `EngineVersionVerified` compare the loaded
+`StiVersion.Version` against `StiPatcher.VerifiedEngineVersion` (currently `2026.4.4`) and
+log `engine X is not the verified baseline Y` on a mismatch. When that warning appears,
+export a report and confirm it is clean before production use — that is exactly the check
+`src/export_matrix` automates across all formats.
+
 ## Known limits
 
 These are properties of the engine, not gaps in the patch, but they are worth knowing before relying on it:

@@ -15,6 +15,20 @@ public sealed class StiPatchResult
     /// <summary>Number of RSA verification methods that were redirected.</summary>
     public int RsaMethodsPatched { get; internal set; }
 
+    /// <summary>The engine version actually loaded in this process.</summary>
+    public string EngineVersion { get; internal set; } = string.Empty;
+
+    /// <summary>
+    /// True when <see cref="EngineVersion"/> matches the version the patch targets were
+    /// validated against (<see cref="StiPatcher.VerifiedEngineVersion"/>).
+    /// </summary>
+    /// <remarks>
+    /// A false value does not mean the patch failed - it means the engine is newer (or
+    /// older) than the one this library was built and verified against, so run an export
+    /// and confirm it carries no watermark before trusting it in production.
+    /// </remarks>
+    public bool EngineVersionVerified { get; internal set; }
+
     /// <summary>True when the engine reports a licensed state for every gate input.</summary>
     public bool LicensedStateVerified { get; internal set; }
 

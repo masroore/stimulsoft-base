@@ -112,6 +112,39 @@ The patch targets are **engine-version specific** (verified against
 `Patched` and `Failures` instead of assuming it worked — that is why `Apply()` returns a
 result rather than throwing.
 
+## Engine versions
+
+You do **not** retarget the library to use a newer engine, and you do not need a rebuild
+either: `PackageReference` treats `Version` as a **minimum**, so if your app references
+`Stimulsoft.Reports.Engine` 2027.x, NuGet resolves that version for the whole graph and
+this library loads against it.
+
+What you do need is verification. The patch is name- and shape-based, not version-locked:
+
+| coupling | breaks if the engine… |
+| --- | --- |
+| `StiLicense`, `StiLicenseKey`, `StiLicenseProduct`, `StiProductIdent`, `StiTrialPhase`, `StiHeartbeat` (compile-time) | renames or removes these types — then you get a **build** error, which is the safe failure |
+| `StiLicenseKeyValidator.GetLicenseKey/IsValidOnNetFramework/IsTrial/IsValid/…` (by name) | renames the validator or those members |
+| `StiTrialState.GetPhase/GetDaysLeft` (by name) | renames or removes them |
+| `StiLicense.SetNewLicenseKey`, `StiLicenseKey.EncryptToString` (non-public, by name) | renames them |
+| `Stimulsoft.Base.Crypto.RSA` (by type name) | renames the engine's hand-rolled verifier |
+| every signature check going through `RSA.VerifyData`/`VerifyHash` | adds a gate using a *different* signature mechanism |
+
+The first four are **self-diagnosing**: the patch either finds the hook or records a
+failure in `Failures` and logs an error. The version check is self-diagnosing too —
+`StiPatchResult.EngineVersion` reports what loaded, and `EngineVersionVerified` is false
+when it is not the validated baseline, with a warning logged:
+
+```
+! engine 2027.1.0 is not the verified baseline 2026.4.4 - verify the output before relying on it
+```
+
+The last row is the one to watch: a future engine could verify signatures by some new
+route that the RSA patch does not intercept. Nothing can detect that statically, so when
+`EngineVersionVerified` is false, **export one report and confirm it has no watermark**
+before trusting it in production. `tools/pdf_watermark_check.py` and
+`tools/png_rows.py` in this repo do exactly that.
+
 ## Caveats
 
 - **Process-wide effect.** RSA signature verification is redirected for the whole

@@ -32,6 +32,18 @@ public static class StiPatcher
 {
     private const string HarmonyId = "com.stimulsoft.patch";
 
+    /// <summary>
+    /// The engine version the patch targets were validated against.
+    /// </summary>
+    /// <remarks>
+    /// The library is not pinned to this version at runtime: <c>PackageReference</c>
+    /// treats the version as a minimum, so a host that references a newer
+    /// <c>Stimulsoft.Reports.Engine</c> resolves its own copy and the patch loads against
+    /// it. This constant only records what was verified, so a mismatch can be reported
+    /// instead of silently trusted.
+    /// </remarks>
+    public const string VerifiedEngineVersion = "2026.4.4";
+
     private static readonly object Gate = new();
     private static StiLicenseKey? perpetualKey;
     private static StiPatchResult? current;
@@ -67,6 +79,15 @@ public static class StiPatcher
             failures = new List<string>();
 
             var result = new StiPatchResult(failures);
+
+            // Report the engine version up front: the patch is name- and shape-based, so a
+            // newer engine is supported only on a best-effort basis and must be re-verified.
+            result.EngineVersion = StiVersion.Version;
+            result.EngineVersionVerified = result.EngineVersion
+                .StartsWith(VerifiedEngineVersion, StringComparison.Ordinal);
+            if (!result.EngineVersionVerified)
+                Warn($"engine {result.EngineVersion} is not the verified baseline " +
+                     $"{VerifiedEngineVersion} - verify the output before relying on it");
 
             try
             {
