@@ -99,6 +99,11 @@ its white-label branch (which hides the version, copyright and rights lines — 
 registered About box); `ProductDescription` is only displayed inside that branch, so on its own it is
 inert for the UI and exists for tools that read the key.
 
+The key's identity fields are configurable — `StiPatchOptions.PerpetualKey`
+(`StiPerpetualKeyOptions`) or the `STI_LICENSE_*` environment variables — and every field falls back to
+the default above when it is missing or blank. The expiration (2200-01-01) and the multi-product list
+stay fixed: the trial gates require a far-future expiration and at least one product.
+
 Nothing is post-processed. The exporters emit their normal licensed output.
 
 ## Self-check

@@ -64,10 +64,24 @@ public sealed class StiPatchOptions
     public Action<StiPatchLogEntry>? LogSink { get; set; }
 
     /// <summary>
+    /// Overrides for the synthetic perpetual key: signature, owner, product description,
+    /// user name and the two dates. Every field is optional and falls back to the value
+    /// the patcher has always used, so this is only needed when a host wants a different
+    /// owner name (or reproducible dates) in the About dialog and key readers.
+    /// </summary>
+    public StiPerpetualKeyOptions? PerpetualKey { get; set; }
+
+    /// <summary>
     /// Maps the two documented escape-hatch environment variables onto options:
     /// <c>STI_NO_SIGBYPASS=1</c> disables <see cref="ForceSignatureVerification"/> and
     /// <c>STI_NO_KEY=1</c> disables <see cref="InstallLicenseKey"/>.
     /// </summary>
+    /// <remarks>
+    /// The synthetic key is also configurable from the environment
+    /// (<c>STI_LICENSE_OWNER</c>, <c>STI_LICENSE_DESCRIPTION</c>, <c>STI_LICENSE_USER</c>,
+    /// <c>STI_LICENSE_SIGNATURE</c>, <c>STI_LICENSE_ACTIVATION</c>,
+    /// <c>STI_LICENSE_START</c>); see <see cref="StiPerpetualKeyOptions.FromEnvironment"/>.
+    /// </remarks>
     /// <param name="logTarget">Where to send diagnostics; silent by default.</param>
     /// <param name="sink">Custom sink, used when <paramref name="logTarget"/> is Sink.</param>
     public static StiPatchOptions FromEnvironment(
@@ -78,5 +92,6 @@ public sealed class StiPatchOptions
         LogSink = sink,
         ForceSignatureVerification = Environment.GetEnvironmentVariable("STI_NO_SIGBYPASS") != "1",
         InstallLicenseKey = Environment.GetEnvironmentVariable("STI_NO_KEY") != "1",
+        PerpetualKey = StiPerpetualKeyOptions.FromEnvironment(),
     };
 }

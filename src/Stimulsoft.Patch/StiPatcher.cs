@@ -52,6 +52,7 @@ public static class StiPatcher
 
     private static readonly object Gate = new();
     private static StiLicenseKey? perpetualKey;
+    private static StiPerpetualKeyOptions? perpetualKeyOptions;
     private static StiPatchResult? current;
     private static StiPatchLogTarget logTarget = StiPatchLogTarget.None;
     private static Action<StiPatchLogEntry>? logSink;
@@ -82,6 +83,7 @@ public static class StiPatcher
             options ??= new StiPatchOptions();
             logTarget = options.LogTarget;
             logSink = options.LogSink;
+            perpetualKeyOptions = options.PerpetualKey;
             failures = new List<string>();
 
             var result = new StiPatchResult(failures);
@@ -466,30 +468,54 @@ public static class StiPatcher
     /// and truncates the render.
     /// </para>
     /// <para>
-    /// The white-label fields stay empty except <c>ProductDescription</c>, which carries
-    /// the license label ("Perpetual license"). A non-blank <c>ProductName</c> is what
-    /// switches <c>StiAboutForm</c> to its white-label layout (it replaces "Stimulsoft
-    /// Designer" with the product name and hides the version, copyright and rights lines);
-    /// <c>IsShowWhiteLabel()</c> tests only that field, so the stock About box - which for
-    /// a licensed key shows the real version line and prints no trial warning - is kept
-    /// while <c>ProductName</c>, <c>ProductLogo</c> and <c>ProductUrl</c> remain empty.
-    /// <c>ProductDescription</c> is displayed only inside that white-label layout, so on
-    /// its own it changes nothing users see; it is set for tools that read the key.
+    /// Signature, owner, product description, user name and the activation/start dates
+    /// come from <see cref="StiPatchOptions.PerpetualKey"/> when configured; a null or
+    /// blank value falls back to the default in <see cref="StiPerpetualKeyOptions"/>.
+    /// The expiration and product list are deliberately not configurable: the trial gates
+    /// require a far-future expiration and at least one product.
+    /// </para>
+    /// <para>
+    /// Of the white-label fields only <c>ProductDescription</c> is set. A non-blank
+    /// <c>ProductName</c> is what switches <c>StiAboutForm</c> to its white-label layout
+    /// (<c>IsShowWhiteLabel()</c> tests that field alone), hiding the version, copyright
+    /// and rights lines; leaving it empty keeps the stock About box, which for a licensed
+    /// key shows the real version line and prints no trial warning. <c>ProductDescription</c>
+    /// is rendered only inside that white-label layout, so on its own it changes nothing
+    /// users see - it is set for tools that read the key.
     /// </para>
     /// </remarks>
     private static StiLicenseKey BuildPerpetualKey()
     {
         if (perpetualKey != null) return perpetualKey;
 
+        var configured = perpetualKeyOptions;
         var expires = new DateTime(2200, 1, 1);
+
+        var start = configured?.StartDate ?? StiPerpetualKeyOptions.DefaultStartDate;
+        if (start >= expires)
+        {
+            Warn($"configured key start date {start:yyyy-MM-dd} is not before the expiration " +
+                 $"{expires:yyyy-MM-dd} - using {StiPerpetualKeyOptions.DefaultStartDate:yyyy-MM-dd}");
+            start = StiPerpetualKeyOptions.DefaultStartDate;
+        }
+
+        var owner = ResolveText(configured?.Owner, StiPerpetualKeyOptions.DefaultOwner);
+        if (owner.IndexOf("board", StringComparison.OrdinalIgnoreCase) >= 0 &&
+            owner.IndexOf("all", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            Warn("configured owner contains both 'board' and 'all' - the engine truncates the render; " +
+                 "using the default owner");
+            owner = StiPerpetualKeyOptions.DefaultOwner;
+        }
+
         var key = new StiLicenseKey
         {
-            Signature = Convert.ToBase64String(new byte[512]),
-            Owner = "Perpetual License",
-            ProductDescription = "Perpetual license",
-            UserName = "offline:perpetual@localhost",
-            ActivationDate = new DateTime(2020, 1, 1),
-            StartDate = new DateTime(2020, 1, 1),
+            Signature = ResolveSignature(configured?.Signature),
+            Owner = owner,
+            ProductDescription = ResolveText(configured?.ProductDescription, StiPerpetualKeyOptions.DefaultProductDescription),
+            UserName = ResolveText(configured?.UserName, StiPerpetualKeyOptions.DefaultUserName),
+            ActivationDate = configured?.ActivationDate ?? StiPerpetualKeyOptions.DefaultActivationDate,
+            StartDate = start,
             EndDate = expires,
         };
 
@@ -512,6 +538,31 @@ public static class StiPatcher
         }
 
         return perpetualKey = key;
+    }
+
+    private static string ResolveText(string? configured, string fallback) =>
+        string.IsNullOrWhiteSpace(configured) ? fallback : configured!;
+
+    private static string ResolveSignature(string? configured)
+    {
+        if (string.IsNullOrWhiteSpace(configured)) return StiPerpetualKeyOptions.DefaultSignature;
+
+        try
+        {
+            var bytes = Convert.FromBase64String(configured);
+            if (bytes.Length != StiPerpetualKeyOptions.DefaultSignatureLength)
+            {
+                Warn($"configured signature is {bytes.Length} bytes; the engine's SHA256 branch expects " +
+                     $"{StiPerpetualKeyOptions.DefaultSignatureLength}");
+            }
+
+            return configured!;
+        }
+        catch (FormatException)
+        {
+            Warn("configured signature is not valid Base64 - using the default");
+            return StiPerpetualKeyOptions.DefaultSignature;
+        }
     }
 
     private static void ReportState()

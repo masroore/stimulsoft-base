@@ -46,6 +46,48 @@ StiPatcher.Apply(new StiPatchOptions
 });
 ```
 
+### Customizing the synthetic key
+
+`InstallLicenseKey` registers a perpetual, multi-product key. Its identity fields can be
+overridden; anything left out keeps the default, so configuring one field does not require
+restating the rest:
+
+```csharp
+StiPatcher.Apply(new StiPatchOptions
+{
+    PerpetualKey = new StiPerpetualKeyOptions
+    {
+        Owner = "Acme Corp",
+        ProductDescription = "Site license",
+        UserName = "ops@example.com",
+        ActivationDate = new DateTime(2021, 5, 5),
+        StartDate = new DateTime(2021, 6, 6),
+    },
+});
+```
+
+| Property | Default |
+| --- | --- |
+| `Signature` | 512 zero bytes, Base64 |
+| `Owner` | `Perpetual License` |
+| `ProductDescription` | `Perpetual license` |
+| `UserName` | `offline:perpetual@localhost` |
+| `ActivationDate` | `2020-01-01` |
+| `StartDate` | `2020-01-01` |
+
+Null or blank values fall back to the default. Three guards keep a typo from producing a
+key the engine rejects or truncates: an invalid Base64 signature, and a start date on or
+after the fixed `2200-01-01` expiration, are reported and replaced by the default; so is an
+owner that contains both "board" and "all" (the engine's obfuscated block). The expiration
+and the product list are deliberately not configurable — the trial gates need a far-future
+expiration and at least one product.
+
+The same fields can come from the environment, which is handy in CI or for a deployment
+that should not be rebuilt: `STI_LICENSE_SIGNATURE`, `STI_LICENSE_OWNER`,
+`STI_LICENSE_DESCRIPTION`, `STI_LICENSE_USER`, `STI_LICENSE_ACTIVATION`,
+`STI_LICENSE_START` (ISO 8601). `StiPatchOptions.FromEnvironment()` reads them
+automatically.
+
 ### Logging
 
 The patcher reports what it did as structured entries (`Level` + `Message`). Pick where
