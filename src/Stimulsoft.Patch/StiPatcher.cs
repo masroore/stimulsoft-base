@@ -39,10 +39,16 @@ public static class StiPatcher
     /// The library is not pinned to this version at runtime: <c>PackageReference</c>
     /// treats the version as a minimum, so a host that references a newer
     /// <c>Stimulsoft.Reports.Engine</c> resolves its own copy and the patch loads against
-    /// it. This constant only records what was verified, so a mismatch can be reported
-    /// instead of silently trusted.
+    /// it. This value records what was verified, so a mismatch can be reported instead of
+    /// silently trusted.
+    ///
+    /// It is read from the assembly's <c>StimulsoftBaseline</c> metadata, which is the
+    /// same MSBuild property that drives the package reference and the package/assembly
+    /// version - the code and the build cannot disagree.
     /// </remarks>
-    public const string VerifiedEngineVersion = "2026.4.4";
+    public static string VerifiedEngineVersion => verifiedEngineVersion.Value;
+
+    private static readonly Lazy<string> verifiedEngineVersion = new(ReadVerifiedEngineVersion);
 
     private static readonly object Gate = new();
     private static StiLicenseKey? perpetualKey;
@@ -112,6 +118,24 @@ public static class StiPatcher
             current = result;
             return result;
         }
+    }
+
+    private static string ReadVerifiedEngineVersion()
+    {
+        foreach (var attribute in typeof(StiPatcher).Assembly
+                     .GetCustomAttributes(typeof(AssemblyMetadataAttribute), false))
+        {
+            if (attribute is AssemblyMetadataAttribute metadata &&
+                metadata.Key == "StimulsoftBaseline" &&
+                !string.IsNullOrWhiteSpace(metadata.Value))
+            {
+                return metadata.Value!;
+            }
+        }
+
+        // Missing metadata means the build did not provide a baseline. Report that
+        // honestly instead of inventing one - the version check will flag every run.
+        return "unset";
     }
 
     /// <summary>

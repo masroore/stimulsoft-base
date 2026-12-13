@@ -256,4 +256,4 @@ These are properties of the engine, not gaps in the patch, but they are worth kn
 sweep runs on either runtime; the verifier falls back to `DeflateStream` over the raw deflate body on
 .NET Framework, which has no `ZLibStream`. The repo-root demo stays `net10.0`.
 
-Pinned to `Stimulsoft.Reports.Engine` 2026.4.4 (latest stable), `Lib.Harmony` 2.4.3.
+Pinned to `Stimulsoft.Reports.Engine` 2026.4.4 (latest stable), `Lib.Harmony` 2.4.3. The library is versioned by that baseline, so its assembly, file and package versions are `2026.4.4` and are generated from the same MSBuild property that pins the package reference.

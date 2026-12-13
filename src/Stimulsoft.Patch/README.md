@@ -96,6 +96,17 @@ negative control, not a supported mode) and `STI_NO_KEY=1` skips key installatio
 Because `Apply()` is idempotent, the log target is fixed at the first call; configure it
 before `Apply`, not afterwards.
 
+### Versioning
+
+The assembly, file and package versions **are the engine baseline** — this release is
+`2026.4.4`, so `Stimulsoft.Patch.2026.4.4.nupkg` names exactly which engine it targets.
+A release that only fixes the patcher keeps the baseline and bumps the revision
+(`2026.4.4.1`); only a newly verified engine changes the baseline.
+
+One MSBuild property (`StimulsoftBaseline`) drives the package reference, the version
+stamps and `StiPatcher.VerifiedEngineVersion` (emitted as `AssemblyMetadata` and read back
+at runtime), so the DLL version and the baseline it reports cannot drift apart.
+
 ## Check the result
 
 `StiPatchResult` reports what happened:

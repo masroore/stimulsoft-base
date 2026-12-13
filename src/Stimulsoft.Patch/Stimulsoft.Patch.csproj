@@ -9,12 +9,26 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <RootNamespace>Stimulsoft.Patch</RootNamespace>
     <AssemblyName>Stimulsoft.Patch</AssemblyName>
+
+    <!-- Single source of truth: the Stimulsoft engine version this patch is built and
+         verified against. It drives the package reference, the package/assembly version
+         and the runtime baseline reported by StiPatcher.VerifiedEngineVersion, so those
+         cannot drift apart. A patch release that does not change the engine baseline
+         bumps the revision instead (e.g. 2026.4.4.1). -->
+    <StimulsoftBaseline>2026.4.4</StimulsoftBaseline>
+
+    <!-- Version the DLL by its baseline: a consumer can tell at a glance which engine a
+         patch release belongs to. -->
+    <Version>$(StimulsoftBaseline)</Version>
+    <AssemblyVersion>$(StimulsoftBaseline).0</AssemblyVersion>
+    <FileVersion>$(StimulsoftBaseline).0</FileVersion>
+    <InformationalVersion>$(StimulsoftBaseline)</InformationalVersion>
+
     <!-- Packable so consumers can `dotnet add package` a local build, or just add a
          ProjectReference. -->
     <IsPackable>true</IsPackable>
     <PackageId>Stimulsoft.Patch</PackageId>
-    <Version>1.0.0</Version>
-    <Description>Neutralises the Stimulsoft Reports trial mechanism (watermark, trial clock and lock-out gates) via Harmony runtime patches.</Description>
+    <Description>Neutralises the Stimulsoft Reports trial mechanism (watermark, trial clock and lock-out gates) via Harmony runtime patches. Versioned by the Stimulsoft engine baseline it targets.</Description>
     <PackageTags>stimulsoft;harmony;licensing</PackageTags>
     <!-- This library references the engine so the patch targets compile against it. -->
     <NoWarn>$(NoWarn);CS1591;CA1707;CA1303;CA1031;CA2000;CA1515;CA1050</NoWarn>
@@ -22,7 +36,13 @@
 
   <ItemGroup>
     <PackageReference Include="Lib.Harmony" Version="2.4.3" />
-    <PackageReference Include="Stimulsoft.Reports.Engine" Version="2026.4.4" />
+    <PackageReference Include="Stimulsoft.Reports.Engine" Version="$(StimulsoftBaseline)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Read back at runtime as StiPatcher.VerifiedEngineVersion, so the code and the
+         build agree by construction. -->
+    <AssemblyMetadata Include="StimulsoftBaseline" Value="$(StimulsoftBaseline)" />
   </ItemGroup>
 
 </Project>
