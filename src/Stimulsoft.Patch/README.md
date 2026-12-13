@@ -7,18 +7,17 @@ ordinary licensed output.
 | | |
 | --- | --- |
 | **Targets** | `net10.0`, `net472` (.NET Framework 4.7.2 and later) |
-| **Engine** | built against `Stimulsoft.Reports.Engine` **2026.4.4** (reference assemblies vendored in `libs/`) |
-| **Package** | `Stimulsoft.Patch` (version = engine baseline; ships its own Harmony runtime) |
+| **Engine** | built and verified against `Stimulsoft.Reports.Engine` **2026.4.4** |
+| **Package** | `Stimulsoft.Patch` (version = engine baseline) |
 | **License** | MIT |
 
 The library patches the engine's licensing *decisions* (the ~20 copy-pasted trial gates
 and their shared sources) with [Harmony](https://github.com/pardeike/Harmony). Nothing
 is stripped from the generated document: the exporters run their normal licensed path.
 
-> This package contains no Stimulsoft assemblies. It does contain the Harmony runtime it
-> needs, so the only assembly the host must supply is the Stimulsoft engine itself, which
-> you obtain under Stimulsoft's own terms; you are responsible for complying with them.
-> This project is not affiliated with Stimulsoft.
+> This package contains no Stimulsoft assemblies. It depends on
+> `Stimulsoft.Reports.Engine`, which you obtain under Stimulsoft's own terms; you are
+> responsible for complying with them. This project is not affiliated with Stimulsoft.
 
 ---
 
@@ -34,19 +33,11 @@ dotnet add package Stimulsoft.Patch --version 2026.4.4 --source ./artifacts
 ```
 
 `dotnet pack` writes `Stimulsoft.Patch.2026.4.4.nupkg` plus a symbols package
-(`.snupkg`) with PDBs.
-
-The package deliberately has **no NuGet dependencies**: it ships Harmony inside
-`lib/net10.0` and `lib/net472`. The host application must reference
-`Stimulsoft.Reports.Engine` itself (it normally already does):
-
-```bash
-dotnet add package Stimulsoft.Reports.Engine --version 2026.4.4
-```
+(`.snupkg`) for SourceLink-enabled debugging.
 
 ### From a project reference
 
-If you keep this folder next to your app:
+If you keep this repository next to your app:
 
 ```xml
 <ItemGroup>
@@ -54,33 +45,12 @@ If you keep this folder next to your app:
 </ItemGroup>
 ```
 
-The folder is self-contained: Harmony and the `Stimulsoft.Base` reference assemblies it
-compiles against are vendored under `libs/`, and the license is in the folder, so
-`dotnet build` works with the .NET SDK alone — no feed, package cache or network.
-
-```
-src/Stimulsoft.Patch/
-├── libs/
-│   ├── net10.0/   0Harmony.dll, Stimulsoft.Base.dll
-│   └── net472/    0Harmony.dll, Stimulsoft.Base.dll
-├── LICENSE
-├── README.md
-├── Stimulsoft.Patch.csproj
-└── *.cs
-```
-
-`Stimulsoft.Base.dll` is compile-time only (`Private=false`); the host's engine supplies
-it at runtime. `0Harmony.dll` is copied to the output and packed into the `.nupkg`.
-
 ### Requirements
 
 - A **.NET 10** or **.NET Framework 4.7.2+** application. (The package does not target
   .NET 8/9; a .NET 8 or 9 host cannot consume these assets.)
-- `Stimulsoft.Reports.Engine` — referenced by the **application**, not pulled in by the
-  patch package. The library compiles against the vendored `Stimulsoft.Base` and binds to
-  the engine assembly the host loads at runtime.
-- A .NET 10 SDK (plus the .NET Framework 4.7.2 targeting pack for the `net472` target)
-  to build the library; no NuGet feed is needed (the reference assemblies are vendored).
+- `Stimulsoft.Reports.Engine` — normally already in the app; the package also declares
+  it as a dependency.
 - No license key, activation call or network access.
 
 ---
@@ -334,16 +304,15 @@ The assembly, file and package versions **are the engine baseline**: this releas
 release that only fixes the patcher keeps the baseline and bumps the revision
 (`2026.4.4.1`); only a newly verified engine changes the baseline.
 
-One MSBuild property (`StimulsoftBaseline`) drives the vendored reference assemblies, all
-version stamps and `StiPatcher.VerifiedEngineVersion` (emitted as `AssemblyMetadata`, read
-back at runtime), so the DLL version and the baseline it reports cannot drift apart.
+One MSBuild property (`StimulsoftBaseline`) drives the package reference, all version
+stamps and `StiPatcher.VerifiedEngineVersion` (emitted as `AssemblyMetadata`, read back at
+runtime), so the DLL version and the baseline it reports cannot drift apart.
 
 ### Using a newer engine
 
-You do not retarget or rebuild the library: it compiles against the vendored
-`Stimulsoft.Base` 2026.4.4 reference assembly, but at runtime it binds to whatever
-`Stimulsoft.Base` the host has loaded. If your app references
-`Stimulsoft.Reports.Engine` 2027.x, that assembly is the one the patch operates on.
+You do not retarget or rebuild the library: `PackageReference` treats the version as a
+**minimum**, so if your app references `Stimulsoft.Reports.Engine` 2027.x, NuGet resolves
+that version and this library loads against it.
 
 What you do need is verification. The patch is name- and shape-based, not version-locked:
 
@@ -372,11 +341,9 @@ report and confirm it has no watermark** before trusting it in production.
 ### Upgrading safely
 
 1. Bump `StimulsoftBaseline` in `Stimulsoft.Patch.csproj` to the engine version you use.
-2. Replace `libs/net10.0/Stimulsoft.Base.dll` and `libs/net472/Stimulsoft.Base.dll` with
-   that engine build's assemblies (and `0Harmony.dll` if a newer Harmony is required).
-3. Rebuild and pack; run the repository's demo or your own export.
-4. Check `Patched`, `LicensedStateVerified` and `EngineVersionVerified`.
-5. Scan the exported PDF/PNG for watermark markers.
+2. Rebuild and pack; run the repository's demo or your own export.
+3. Check `Patched`, `LicensedStateVerified` and `EngineVersionVerified`.
+4. Scan the exported PDF/PNG for watermark markers.
 
 ---
 
@@ -422,14 +389,12 @@ report and confirm it has no watermark** before trusting it in production.
 ## Building from source
 
 ```bash
-dotnet build src/Stimulsoft.Patch/Stimulsoft.Patch.csproj -c Release
-dotnet pack  src/Stimulsoft.Patch/Stimulsoft.Patch.csproj -c Release -o artifacts
+dotnet pack src/Stimulsoft.Patch/Stimulsoft.Patch.csproj -c Release -o artifacts
 ```
 
-Neither command needs a NuGet feed or a populated package cache: the reference assemblies
-are in `libs/`. The package contains both target frameworks, XML documentation, this
-README, the license and the matching `0Harmony.dll` per framework, plus a `.snupkg` with
-PDBs. Public APIs carry XML docs, so consumers get IntelliSense without opening the source.
+The resulting package contains both target frameworks, XML documentation, this README and
+the license, plus a `.snupkg` with PDBs and SourceLink information. Public APIs carry XML
+docs, so consumers get IntelliSense without opening the source.
 
 ## License
 
