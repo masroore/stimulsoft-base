@@ -466,13 +466,15 @@ public static class StiPatcher
     /// and truncates the render.
     /// </para>
     /// <para>
-    /// The white-label fields (<c>ProductName</c>, <c>ProductDescription</c>,
-    /// <c>ProductLogo</c>, <c>ProductUrl</c>) stay empty on purpose. A non-blank
-    /// <c>ProductName</c> switches <c>StiAboutForm</c> to its white-label layout, which
-    /// replaces "Stimulsoft Designer" with the product name and hides the version,
-    /// copyright and rights lines. An empty one keeps the stock About box, which for a
-    /// licensed key shows the real version line and - crucially - prints no trial
-    /// warning.
+    /// The white-label fields stay empty except <c>ProductDescription</c>, which carries
+    /// the license label ("Perpetual license"). A non-blank <c>ProductName</c> is what
+    /// switches <c>StiAboutForm</c> to its white-label layout (it replaces "Stimulsoft
+    /// Designer" with the product name and hides the version, copyright and rights lines);
+    /// <c>IsShowWhiteLabel()</c> tests only that field, so the stock About box - which for
+    /// a licensed key shows the real version line and prints no trial warning - is kept
+    /// while <c>ProductName</c>, <c>ProductLogo</c> and <c>ProductUrl</c> remain empty.
+    /// <c>ProductDescription</c> is displayed only inside that white-label layout, so on
+    /// its own it changes nothing users see; it is set for tools that read the key.
     /// </para>
     /// </remarks>
     private static StiLicenseKey BuildPerpetualKey()
@@ -484,6 +486,7 @@ public static class StiPatcher
         {
             Signature = Convert.ToBase64String(new byte[512]),
             Owner = "Perpetual License",
+            ProductDescription = "Perpetual license",
             UserName = "offline:perpetual@localhost",
             ActivationDate = new DateTime(2020, 1, 1),
             StartDate = new DateTime(2020, 1, 1),

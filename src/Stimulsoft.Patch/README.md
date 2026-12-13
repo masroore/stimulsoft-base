@@ -178,7 +178,8 @@ before trusting it in production. `tools/pdf_watermark_check.py` and
   patches.
 - **Do not rename the synthetic owner.** `StiOptions` contains an obfuscated check that
   truncates rendering when the license owner contains both `board` and `all`.
-- **Leave the white-label fields empty.** A non-blank `StiLicenseKey.ProductName` switches
+- **Keep `ProductName` empty.** The synthetic key sets `ProductDescription` to
+  `"Perpetual license"`, but a non-blank `StiLicenseKey.ProductName` is what switches
   `StiAboutForm` to its white-label layout, which hides the version and copyright lines.
   The stock About box for a licensed key is the one that reads as registered.
 - For analysis of how and why this works, see

@@ -93,9 +93,11 @@ The synthetic key is a perpetual, multi-product `StiLicenseKey` with a 512-byte 
 length the SHA256 branch expects), `UserName` prefixed `offline:` so `StiHeartbeat` never phones home,
 and every product expiring in 2200 — past `StiVersion.Created` (2026-11-25), which
 `IsValidOnNetFramework` requires. `Products` must not be empty or `IsTrial` flips back to `true`. The
-white-label fields (`ProductName`, `ProductDescription`, `ProductUrl`) are deliberately left empty: a
-non-blank `ProductName` makes `StiAboutForm` take its white-label branch, which hides the version,
-copyright and rights lines — the opposite of the stock registered About box.
+only white-label field that is set is `ProductDescription = "Perpetual license"`; `ProductName`,
+`ProductUrl` and `ProductLogo` stay empty. A non-blank `ProductName` is what makes `StiAboutForm` take
+its white-label branch (which hides the version, copyright and rights lines — the opposite of the stock
+registered About box); `ProductDescription` is only displayed inside that branch, so on its own it is
+inert for the UI and exists for tools that read the key.
 
 Nothing is post-processed. The exporters emit their normal licensed output.
 
