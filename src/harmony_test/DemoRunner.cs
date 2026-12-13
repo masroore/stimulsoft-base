@@ -117,6 +117,16 @@ public static class DemoRunner
             var pdfPath = Path.Combine("output", "ProductsReport.pdf");
             var pngPath = Path.Combine("output", "ProductsReport.png");
 
+            // Delete before exporting. The negative-control runs deliberately write
+            // watermarked files to this same name, so if an export failed (a viewer
+            // holding the file open, say) the stale watermarked file would survive and
+            // look exactly like a broken patch. Deleting first makes that impossible,
+            // and the delete throws instead of leaving the old file behind.
+            foreach (var stale in new[] { pdfPath, pngPath })
+            {
+                if (File.Exists(stale)) File.Delete(stale);
+            }
+
             report.ExportDocument(StiExportFormat.Pdf, pdfPath);
             var imageSettings = new StiImageExportSettings(StiImageType.Png)
             {
@@ -126,13 +136,27 @@ public static class DemoRunner
             };
             report.ExportDocument(StiExportFormat.ImagePng, pngPath, imageSettings);
 
-            Console.WriteLine($"PDF: {Path.GetFullPath(pdfPath)}");
-            Console.WriteLine($"PNG: {Path.GetFullPath(pngPath)}");
+            ReportOutput("PDF", pdfPath);
+            ReportOutput("PNG", pngPath);
         }
         catch (Exception ex)
         {
             Console.WriteLine($"Demo failed: {ex.Message}");
             Console.WriteLine(ex.StackTrace);
         }
+    }
+
+    /// <summary>
+    /// Prints the exported file together with its size and write time, and fails loudly
+    /// when the export produced nothing - a silently missing file means the export was
+    /// rejected and any file still on disk is stale.
+    /// </summary>
+    private static void ReportOutput(string label, string path)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists)
+            throw new IOException($"export produced no file: {Path.GetFullPath(path)}");
+
+        Console.WriteLine($"{label}: {info.FullName} ({info.Length} bytes, written {info.LastWriteTime:HH:mm:ss})");
     }
 }
