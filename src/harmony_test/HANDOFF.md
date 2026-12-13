@@ -130,7 +130,7 @@ A/B controls via environment variables:
 | --- | --- | --- |
 | default | clean | markers 0 |
 | `STI_NO_KEY=1` | clean, no key material at all | markers 0, PNG byte-identical to default |
-| `STI_NO_SIGBYPASS=1` | trial branch reachable again | markers 2, 23 044 watermark-gray px |
+| `STI_NO_SIGBYPASS=1` | trial branch reachable again | markers 1, 5 854 watermark-gray px |
 
 `STI_NO_SIGBYPASS=1` proves the RSA bypass is what removes the watermark, and `STI_NO_KEY=1` proves no
 key is needed.
@@ -161,8 +161,8 @@ cd src/harmony_test/bin/Debug/net472
 ```
 
 Verified on both runtimes: 1 page, `WATERMARK_MARKERS = 0`, 7 text bands with no overlap, and the
-`STI_NO_SIGBYPASS=1` control brings the watermark back (2 markers on .NET 10, 1 on 4.7.2 — the 4.7.2
-exporter emits a slightly different watermark stream).
+`STI_NO_SIGBYPASS=1` control brings the watermark back on each of them (1 marker once the stray blank
+page is gone, and the self-check reports the two missing RSA bypasses).
 
 One rendering difference to expect: .NET Framework draws text with ClearType subpixel antialiasing, so
 glyph pixels are tinted rather than grey. `tools/png_rows.py` therefore detects ink by luminance, not by
