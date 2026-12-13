@@ -17,6 +17,22 @@ function New-Guid {
     return [guid]::NewGuid().ToString('D').ToUpperInvariant()
 }
 
+# Stable GUID for a project/folder identity. The solution file is regenerated whenever a
+# demo folder is added, and random GUIDs would rewrite every project entry each time -
+# a 500-line diff for a one-project change, with no mergeable history. Deriving the GUID
+# from the project's path keeps every unrelated entry byte-identical.
+function New-StableGuid([string] $key) {
+    $md5 = [System.Security.Cryptography.MD5]::Create()
+    try {
+        $hash = $md5.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($key.ToLowerInvariant()))
+    }
+    finally {
+        $md5.Dispose()
+    }
+
+    return ([guid]::new($hash)).ToString('D').ToUpperInvariant()
+}
+
 $trees = [ordered]@{
     'net10'  = @(Get-ChildItem (Join-Path $root 'net10') -Directory | Sort-Object Name |
                  ForEach-Object { Join-Path $_.Name "$($_.Name).csproj" })
@@ -38,7 +54,7 @@ $configs = New-Object System.Collections.Generic.List[string]
 $folderGuids = @{}
 
 foreach ($tree in $trees.Keys) {
-    $folderGuid = New-Guid
+    $folderGuid = New-StableGuid "folder:$tree"
     $folderGuids[$tree] = $folderGuid
 
     Add-Line ('Project("{0}") = "{1}", "{2}", "{{{3}}}"' -f $folderType, $tree, $tree, $folderGuid)
@@ -46,7 +62,7 @@ foreach ($tree in $trees.Keys) {
 }
 
 # The shared bits live outside the two trees; give them their own folder too.
-$sharedGuid = New-Guid
+$sharedGuid = New-StableGuid "folder:shared"
 Add-Line ('Project("{0}") = "{1}", "{2}", "{{{3}}}"' -f $folderType, 'Shared', 'Shared', $sharedGuid)
 Add-Line 'EndProject'
 
@@ -57,7 +73,7 @@ $sharedProjects = @(
 
 foreach ($tree in $trees.Keys) {
     foreach ($relative in $trees[$tree]) {
-        $projectGuid = New-Guid
+        $projectGuid = New-StableGuid "project:$path"
         $name = [System.IO.Path]::GetFileNameWithoutExtension($relative)
         $path = "$tree\$relative"
         Add-Line ('Project("{0}") = "{1}", "{2}", "{{{3}}}"' -f $projectType, $name, $path, $projectGuid)
@@ -72,7 +88,7 @@ foreach ($tree in $trees.Keys) {
 }
 
 foreach ($relative in $sharedProjects) {
-    $projectGuid = New-Guid
+    $projectGuid = New-StableGuid "project:$relative"
     $name = [System.IO.Path]::GetFileNameWithoutExtension($relative)
     Add-Line ('Project("{0}") = "{1}", "{2}", "{{{3}}}"' -f $projectType, $name, $relative, $projectGuid)
     Add-Line 'EndProject'
@@ -99,7 +115,7 @@ Add-Line "`tGlobalSection(NestedProjects) = preSolution"
 foreach ($line in $nested) { Add-Line $line }
 Add-Line "`tEndGlobalSection"
 Add-Line "`tGlobalSection(ExtensibilityGlobals) = postSolution"
-Add-Line "`t`tSolutionGuid = {$(New-Guid)}"
+Add-Line "`t`tSolutionGuid = {$(New-StableGuid "solution")}"
 Add-Line "`tEndGlobalSection"
 Add-Line 'EndGlobal'
 

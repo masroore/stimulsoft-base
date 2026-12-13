@@ -8,7 +8,14 @@ they run without a license key.
 | Vendor folder           | This repository | Target framework   | Projects |
 | ----------------------- | --------------- | ------------------ | -------- |
 | `NET 8.0`               | `samples/net10` | `net10.0-windows`  | 9        |
-| `NET Framework 4.7.2`   | `samples/net472`| `net472`           | 30       |
+| `NET Framework 4.7.2`   | `samples/net472`| `net472`           | 30 + 1   |
+
+The `+1` is not a vendor demo: **Blank Report Designer** (`samples/net472`) hosts an empty
+`StiReport` with no template and no form of its own, and is the project the licensed-state
+check runs against. `Blank_Report_Designer.exe --about` opens the designer, invokes its
+About command by reflection, prints every label it finds, writes `about.png` next to the
+executable and exits 0 only when the dialog reads as registered — no "Trial Version" and
+a visible `Version: …` line. `--smoke` just opens and closes the designer.
 
 Only `net10.0` and `net472` are targeted — there is no `net8.0` project here. The vendor
 `NET 8.0` tree is the modern source variant of the same demos; it is retargeted to
@@ -16,8 +23,11 @@ Only `net10.0` and `net472` are targeted — there is no `net8.0` project here. 
 code stays as the vendor wrote it while building on the framework this repository already
 uses.
 
-Current state on the development machine: all 39 projects (plus the shared launcher and the
-patch library) build with 0 warnings / 0 errors, and `smoke-test.ps1` reports **39/39 ok**.
+Current state on the development machine: all 39 vendor projects plus **Blank Report
+Designer** (and the shared launcher and the patch library) build with 0 warnings / 0
+errors. `smoke-test.ps1` covers the vendor demos; the licensed-state check is
+`Blank_Report_Designer.exe --about` (see above), which is the only way to reach the
+designer's About dialog without a human clicking the menu.
 The 1,950-page PDF that "Exporting Many Files to Single PDF" writes carries no trial
 markers, which is the same check the repository's export matrix performs.
 
@@ -28,7 +38,8 @@ samples/
   Common/                  Samples.Common — shared launcher (applies the patch)
   net10/<Demo>/            one SDK-style project per vendor "NET 8.0" demo
   net472/<Demo>/           one SDK-style project per vendor ".NET Framework 4.7.2" demo
-  Samples.sln              all 39 demos plus the shared launcher and the patch library
+  Samples.sln              all 39 vendor demos plus the licensed-state check, the shared
+                           launcher and the patch library
   Directory.Build.props    shared project settings (TFMs, packages, analyzer switches)
   Directory.Build.targets  asset copying (templates, data, localization, fonts)
   convert-vendor-samples.ps1  re-imports from a clone of the vendor repository
@@ -68,7 +79,7 @@ No demo logic, form layout, data or report template was changed beyond the point
 ## Build and run
 
 ```powershell
-# everything: 39 demos + Common + Stimulsoft.Patch
+# everything: 40 projects + Common + Stimulsoft.Patch
 dotnet build samples\Samples.sln
 
 # one demo (net472 example)
@@ -76,6 +87,9 @@ samples\net472\Creating Report at Runtime\bin\Debug\net472\Creating_Report_at_Ru
 
 # one demo (net10 example)
 samples\net10\Creating Report at Runtime\bin\Debug\net10.0-windows\Creating_Report_at_Runtime.exe
+
+# licensed-state check: opens the designer's About box and asserts it is not a trial
+samples\net472\Blank Report Designer\bin\Debug\net472\Blank_Report_Designer.exe --about
 ```
 
 Requirements: Windows, .NET 10 SDK with the Desktop runtime, and the .NET Framework 4.7.2

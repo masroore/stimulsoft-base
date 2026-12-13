@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>Blank_Report_Designer</RootNamespace>
+    <AssemblyName>Blank_Report_Designer</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Stimulsoft.Reports.Net" Version="$(StimulsoftVersion)" />
+    <ProjectReference Include="..\..\Common\Samples.Common.csproj" />
+  </ItemGroup>
+
+</Project>
