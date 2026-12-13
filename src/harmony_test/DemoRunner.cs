@@ -54,12 +54,18 @@ public static class DemoRunner
         };
         report.Pages.Add(page);
 
-        // Title (renders once at the top of the first page)
-        var title = new StiText(new RectangleD(0, 0, page.PageWidth, 0.5))
+        // Title band. The title cannot be a bare component on the page: the band
+        // flow lays bands out sequentially from the top and ignores a plain
+        // component's coordinates, so a loose title ends up underneath the header
+        // band. Putting it in a report-title band makes the engine stack
+        // title -> header -> data -> footer.
+        var titleBand = new StiReportTitleBand { Name = "TitleBand", Height = 0.5 };
+        page.Components.Add(titleBand);
+
+        titleBand.Components.Add(new StiText(new RectangleD(0, 0, page.PageWidth, 0.5))
         {
             Text = "Products Report (Stimulsoft Engine Demo)"
-        };
-        page.Components.Add(title);
+        });
 
         // Header band (column captions)
         var headerBand = new StiHeaderBand { Name = "HeaderBand", Height = 0.3 };
