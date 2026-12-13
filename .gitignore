@@ -112,7 +112,9 @@ artifacts/
 decomp/
 decomp2/
 decomp3/
+decomp*/
 tmp_probe/
+tmp_*/
 tmp*.png
 tmp*.pdf
 tmp*.txt

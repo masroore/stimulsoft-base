@@ -34,6 +34,19 @@ public sealed class StiPatchOptions
     public bool ClearLockoutGate { get; set; } = true;
 
     /// <summary>
+    /// When true (default), the engine's self-check is neutralised: it looks for the
+    /// Harmony patch library, treats any patched <c>RSA</c>/<c>crypto</c>/<c>license</c>
+    /// method as tampering, and - from the WinForms designer and viewer - deletes the
+    /// installed license key when it finds one.
+    /// </summary>
+    /// <remarks>
+    /// Leaving this off is only sensible as a negative control: the patch itself is a
+    /// Harmony patch, so the first designer or viewer window erases the key and the About
+    /// dialog falls back to "Trial Version".
+    /// </remarks>
+    public bool DefeatTamperDetection { get; set; } = true;
+
+    /// <summary>
     /// Where diagnostics go. Defaults to <see cref="StiPatchLogTarget.None"/>, because a
     /// library should not write to a host's terminal - console apps opt into
     /// <see cref="StiPatchLogTarget.Console"/>, web and desktop apps usually into

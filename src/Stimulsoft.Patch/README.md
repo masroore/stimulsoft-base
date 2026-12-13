@@ -42,6 +42,7 @@ StiPatcher.Apply(new StiPatchOptions
     BypassOwnerBlocklist = true,
     PinTrialClock = true,
     ClearLockoutGate = true,
+    DefeatTamperDetection = true,      // stop the designer/viewer deleting the key
 });
 ```
 
@@ -137,6 +138,7 @@ What you do need is verification. The patch is name- and shape-based, not versio
 | `StiLicense`, `StiLicenseKey`, `StiLicenseProduct`, `StiProductIdent`, `StiTrialPhase`, `StiHeartbeat` (compile-time) | renames or removes these types — then you get a **build** error, which is the safe failure |
 | `StiLicenseKeyValidator.GetLicenseKey/IsValidOnNetFramework/IsTrial/IsValid/…` (by name) | renames the validator or those members |
 | `StiTrialState.GetPhase/GetDaysLeft` (by name) | renames or removes them |
+| `StiLicenseConductor.ValidateHarmonyPatches/ValidateWrongLicenseKey` (by name, optional) | renames them — the patch then only logs a warning and the desktop designer reverts to trial state |
 | `StiLicense.SetNewLicenseKey`, `StiLicenseKey.EncryptToString` (non-public, by name) | renames them |
 | `Stimulsoft.Base.Crypto.RSA` (by type name) | renames the engine's hand-rolled verifier |
 | every signature check going through `RSA.VerifyData`/`VerifyHash` | adds a gate using a *different* signature mechanism |
@@ -161,11 +163,23 @@ before trusting it in production. `tools/pdf_watermark_check.py` and
 - **Process-wide effect.** RSA signature verification is redirected for the whole
   process. That is what the engine's gates need, but do not use this in a host that
   verifies unrelated signatures.
+- **The desktop designer and viewer run a self-check that this patch trips by
+  construction.** `StiLicenseConductor.ValidateHarmonyPatches()` treats any Harmony
+  patch on an `rsa`/`crypto`/`license` type as tampering, and
+  `ValidateWrongLicenseKey()` treats a forced-valid `RSA.VerifyData` as tampering; on a
+  hit the window calls `StiLicense.SetNewLicenseKey(null, false)` and deletes the key.
+  `DefeatTamperDetection` (default on) makes both report "clean". With it off you get a
+  useful negative control: the designer keeps working but its **About box says
+  "Trial Version"** while exports from the same process stay clean — a good reminder that
+  "the export is clean" and "the app considers itself licensed" are different questions.
 - **Vendor-signed assemblies required.** Every trial gate checks
   `typeof(StiLicense).AssemblyQualifiedName` for the vendor public-key token and forces
   trial mode when it does not match. Re-signed or rebuilt engine DLLs will bypass these
   patches.
 - **Do not rename the synthetic owner.** `StiOptions` contains an obfuscated check that
   truncates rendering when the license owner contains both `board` and `all`.
+- **Leave the white-label fields empty.** A non-blank `StiLicenseKey.ProductName` switches
+  `StiAboutForm` to its white-label layout, which hides the version and copyright lines.
+  The stock About box for a licensed key is the one that reads as registered.
 - For analysis of how and why this works, see
   [`../harmony_test/HANDOFF.md`](../harmony_test/HANDOFF.md).

@@ -56,7 +56,7 @@ So "licensed" and "no key present" are different states, and a fix has to cover 
 
 ## The fix
 
-`StiPatcher.cs` attacks the decision at its sources instead of at the symptoms. Six deliberate groups,
+`StiPatcher.cs` attacks the decision at its sources instead of at the symptoms. Seven deliberate groups,
 each with a distinct reason:
 
 1. **Let every RSA verification succeed** — patch the `bool` `VerifyData`/`VerifyHash` overloads of
@@ -80,11 +80,22 @@ each with a distinct reason:
    `SetNewLicenseKey` path, because `StiOptions`, `StiExportUtils.CheckPassive` and
    `StiReport.TryLoadExistLicenseKey` branch on `IsNullOrEmpty(StiLicense.Key)` directly and never go
    through the validator.
+7. **Silence the self-check** — `StiLicenseConductor.ValidateHarmonyPatches()` and
+   `ValidateWrongLicenseKey()` → `false`. This one is not about the watermark: the WinForms designer
+   (`StiDesignerControl.Form_Shown`) and viewer (`This_FirstLoad`) call both on first load and, on a
+   hit, run `StiLicense.SetNewLicenseKey(null, false)`. `ValidateHarmonyPatches` looks for
+   `HarmonyLib.Harmony` and flags any patched method whose type name contains `rsa`/`crypto`/`license`
+   or whose method name contains `verify`/`validate` — i.e. it fires on this library by construction, so
+   without group 7 the designer wipes the key and its About box falls back to "Trial Version" while
+   exports from the same process stay clean.
 
 The synthetic key is a perpetual, multi-product `StiLicenseKey` with a 512-byte zero signature (the
 length the SHA256 branch expects), `UserName` prefixed `offline:` so `StiHeartbeat` never phones home,
 and every product expiring in 2200 — past `StiVersion.Created` (2026-11-25), which
-`IsValidOnNetFramework` requires. `Products` must not be empty or `IsTrial` flips back to `true`.
+`IsValidOnNetFramework` requires. `Products` must not be empty or `IsTrial` flips back to `true`. The
+white-label fields (`ProductName`, `ProductDescription`, `ProductUrl`) are deliberately left empty: a
+non-blank `ProductName` makes `StiAboutForm` take its white-label branch, which hides the version,
+copyright and rights lines — the opposite of the stock registered About box.
 
 Nothing is post-processed. The exporters emit their normal licensed output.
 
@@ -94,7 +105,9 @@ Nothing is post-processed. The exporters emit their normal licensed output.
 
 * `IsValidOnNetFramework`, `IsValid(Net)`, `IsValidInReportsDesignerOrOnPlatform`,
   `IsValidInDashboardsDesignerOrOnPlatform` all true, `IsTrial` false, `GetLicenseKey()` non-null;
-* both RSA verifiers accept a deliberately bogus signature.
+* both RSA verifiers accept a deliberately bogus signature;
+* `StiLicenseConductor.ValidateHarmonyPatches()` and `ValidateWrongLicenseKey()` both false, so the
+  designer/viewer will not delete the key it was handed.
 
 If either fails, the patch is not effective and the run says so loudly instead of silently producing a
 watermarked document. With `STI_NO_SIGBYPASS=1` it reports
@@ -238,12 +251,17 @@ These are properties of the engine, not gaps in the patch, but they are worth kn
   render. The synthetic owner `Perpetual License` is chosen to avoid those substrings — do not rename it.
 * **Dashboards.** `IsValidInDashboardsDesignerOrOnPlatform` is covered by the same key and is asserted
   by the self-check, but the demo only renders reports, so dashboard output was not exercised end to end.
+* **The self-check is designed to fire on this library.** `StiLicenseConductor.ValidateHarmonyPatches()`
+  treats any Harmony patch on an `rsa`/`crypto`/`license` type or a `verify`/`validate` method as
+  tampering, which is precisely what this patch is; there is no version of it that escapes the check by
+  patching less. Group 7 is what keeps the designer and viewer from deleting the key, and the
+  `InvokeConductor` assertions in the self-check are what catch it if a future build moves the calls.
 * **Process-wide effect.** The RSA override applies to the whole process. Acceptable for a demo
   application; do not drop this into a host that verifies unrelated signatures.
 
 ## Files
 
-- `src/Stimulsoft.Patch/` — the reusable patcher library (`net10.0;net472`, packable). The six groups above live
+- `src/Stimulsoft.Patch/` — the reusable patcher library (`net10.0;net472`, packable). The seven groups above live
   in `StiPatcher.Apply()`; see `src/Stimulsoft.Patch/README.md` for how to consume it.
 - `Program.cs`, `DemoRunner.cs` — demo harness; the repo-root `Program.cs` tracks it, and
   `DemoRunner.CreateReport()` is shared with the matrix verifier. Both demo apps reference the library as

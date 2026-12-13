@@ -9,9 +9,10 @@ one-to-one.
 > **Status.** The body below was written against **2026.3.2**. It was re-checked against
 > **2026.4.4**, the version this repo now pins, and the chain is unchanged in structure:
 > the same `StiLicense.SetNewLicenseKey` entry point, the same validators and vendor
-> moduli, `StiLicenseConductor` still dormant, and the same ~20 gate copies of one
-> expression across 16 export/paint files. Two details are worth adding to the sections
-> below:
+> moduli, and the same ~20 gate copies of one expression across 16 export/paint files.
+> §3 has since been found to be **live in the WinForms assemblies** (its earlier
+> "dormant" verdict held only for the engine-only package). Three details are worth
+> adding to the sections below:
 >
 > - The inline RSA block runs **when the gate's flag is false**, and then overwrites it
 >   (`flag = !rsa.VerifyData(...)`). `IsValidOnNetFramework` alone is therefore not
@@ -20,8 +21,11 @@ one-to-one.
 > - `StiOptions` carries an obfuscated owner check: an owner that, lowercased with
 >   `0→o`, `1→l` and spaces removed, contains both `board` and `all` sets
 >   `StopBeforePage = 1` and truncates the render.
+> - The designer and viewer delete the installed key when the anti-tamper check in §3
+>   fires, so a patched process that opens either window reverts to trial state for
+>   everything that reads `StiLicense.LicenseKey` afterwards — the About box included.
 >
-> For the removal verdict, the six patch groups and the per-format verification matrix,
+> For the removal verdict, the patch groups and the per-format verification matrix,
 > see [`src/harmony_test/HANDOFF.md`](../src/harmony_test/HANDOFF.md).
 
 ## 1. Key registration (Stimulsoft.Base)
@@ -73,9 +77,6 @@ File locations (`StiLicensePath`): `%LocalAppData%/Stimulsoft/stimulsoft.key`
 
 ## 3. Runtime anti-tamper (Stimulsoft.Base.Licences.StiLicenseConductor)
 
-Defined but **dormant in this build** — no call sites exist in either
-assembly (verified by full-project decompile grep):
-
 - `ValidateHarmonyPatches()` — detects the Harmony patching library and
   flags patched methods whose type/name matches `rsa|crypto|license|
   verify|validate` or `System.Security.Cryptography`.
@@ -83,6 +84,59 @@ assembly (verified by full-project decompile grep):
   RSA signature; a `true` result means `RSA.VerifyData` was neutered.
 - Both are throttled to 10 s intervals and only armed while a full
   license is loaded.
+- On a hit the caller does not merely show a warning: it **erases the
+  installed key** with `StiLicense.SetNewLicenseKey(null, false)`, so every
+  later check in the process sees an unlicensed state.
+
+**Who calls it.** The engine-only package (`Stimulsoft.Reports.Engine`, the
+net10.0 baseline this doc was first written against) has no call sites — but
+that is a property of the package, not of the check. The WinForms front ends
+that ship in `Stimulsoft.Reports.Net` run it on first load:
+
+| Assembly | Method | Behaviour |
+|---|---|---|
+| `Stimulsoft.Report.Design` | `StiDesignerControl.Form_Shown` | designer window: `ValidateHarmonyPatches()` and `ValidateWrongLicenseKey()`, each followed by `SetNewLicenseKey(null, false)` |
+| `Stimulsoft.Report.Win` | `This_FirstLoad` (viewer control) | same two calls and key wipe, then starts a 3 s trial timer |
+
+Both also apply a username check before them: `UserName` with `0→o`, `1→l`
+and lowercasing, tested against
+`StiEncryption.Decrypt("ug8bu0AIVknh", "Stimulsoft")`.
+
+Consequence for a patched process: the key is installed correctly at
+startup, then deleted the moment a designer or viewer window appears — which
+is why the designer's About box reverts to "Trial Version" while exports
+from the same process stay clean (exports never open those windows). Any
+removal therefore has to neutralise these two methods, not just the gates in
+§4–§6.
+
+### 3.1 Every trial-dependent decision in the two WinForms assemblies
+
+Audited by decompiling `Stimulsoft.Report.Design.dll` and
+`Stimulsoft.Report.Win.dll` in full (the other assemblies in
+`Stimulsoft.Reports.Net` contain no licensing references at all —
+`Stimulsoft.Design.dll` included). Each row is a *decision*, not just UI text,
+and names the patch that neutralises it:
+
+| Where | Condition | Effect when it thinks the copy is unlicensed | Neutralised by |
+|---|---|---|---|
+| `StiDesignerControl.Form_Shown` | `ValidateHarmonyPatches()` / `ValidateWrongLicenseKey()` | key wiped | conductor prefix (group 7) |
+| viewer `This_FirstLoad` | same two calls | key wiped, 3 s timer started | conductor prefix (group 7) |
+| `StiDesignerControl.TrialTimer_Tick` | `IsLocked \|\| LockoutDate.HasValue` | modal `StiSeatLimitForm` | `IsLocked`→false, `LockoutDate`→null |
+| viewer `TrialTimer_Tick` | same | modal `StiSeatLimitForm` | same |
+| both `TrialTimer_Tick` | `StiLicenseKey.Get(StiLicense.Key) == null` | modal `StiUsingTrialVersionForm` | key installs and parses |
+| both `TrialTimer_Tick` | `StiTrialState.GetPhase() != Silent` | modal `StiUsingTrialVersionForm` | `GetPhase`→`Silent` |
+| `StiDesignerControl.RefreshPanelUpdate` | `IsTrial(LicenseKey)` | "trial" banner in the report panel | key has products |
+| `…CheckLicenseExpired` (ribbon) | `!IsValidOnAnyPlatform(LicenseKey)` | "Trial Version" warning label | key is valid on any platform |
+| `StiAboutForm.This_Load` | `IsTrial(LicenseKey)` | "Trial Version" in About | key has products |
+| `…InitTrialDaysLeft` | no `Products` | "days left" menu item | key has products |
+| viewer paint (`:3932`) | entitlement + identity + inline RSA | "Trial" overlay on every page | RSA bypass + valid key |
+
+Two of these are *not* covered by the RSA/key patches alone: the
+`ValidateHarmonyPatches` wipe (the patch is itself a Harmony patch, so the
+check fires by construction) and `LockoutDate`, which survives
+`IsLocked == false` and re-opens the seat-limit dialog on a machine that once
+saw a lockout. Both are handled now; `Stimulsoft.Report.Web` uses the same
+`StiLicenseConductor`, so the conductor patch covers that assembly too.
 
 ## 4. Render-time enforcement (Stimulsoft.Report.Engine)
 

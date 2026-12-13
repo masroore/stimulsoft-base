@@ -104,6 +104,7 @@ public static class StiPatcher
                 PatchKeySource(harmony);
                 PatchTrialClock(harmony, options);
                 PatchLockoutGate(harmony, options);
+                PatchTamperDetection(harmony, options);
                 InstallPerpetualKey(options);
 
                 ReportState();
@@ -312,10 +313,19 @@ public static class StiPatcher
     /// Clears the subscription lock-out gate.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// <c>StiExportUtils.CheckPassive</c> checks <c>StiHeartbeat.IsLocked</c> before the
     /// trial phase, and when it is set it deletes every rendered page and replaces it
     /// with a red "developer seat limit" message. Pinning the property removes any
     /// dependency on the heartbeat's own state handling.
+    /// </para>
+    /// <para>
+    /// <c>LockoutDate</c> needs the same treatment: the WinForms designer and viewer
+    /// both open their <c>StiSeatLimitForm</c> as soon as
+    /// <c>IsLocked || LockoutDate.HasValue</c> is true, so a persisted lock-out date from
+    /// an earlier run would still pop a modal dialog at startup even with
+    /// <c>IsLocked</c> forced false.
+    /// </para>
     /// </remarks>
     private static void PatchLockoutGate(Harmony harmony, StiPatchOptions options)
     {
@@ -330,6 +340,73 @@ public static class StiPatcher
 
         harmony.Patch(getter, prefix: new HarmonyMethod(typeof(StiPatcher), nameof(ReturnFalsePrefix)));
         Info("StiHeartbeat.IsLocked -> false");
+
+        var lockoutDate = AccessTools.PropertyGetter(typeof(StiHeartbeat), nameof(StiHeartbeat.LockoutDate));
+        if (lockoutDate == null)
+        {
+            Warn("StiHeartbeat.LockoutDate not found");
+            return;
+        }
+
+        harmony.Patch(lockoutDate, prefix: new HarmonyMethod(typeof(StiPatcher), nameof(ReturnNullPrefix)));
+        Info("StiHeartbeat.LockoutDate -> null");
+    }
+
+    /// <summary>
+    /// Silences the engine's own self-check, which looks for the patching library.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The WinForms front ends (<c>StiDesignerControl.Form_Shown</c> in
+    /// <c>Stimulsoft.Report.Design</c> and the viewer's <c>This_FirstLoad</c> in
+    /// <c>Stimulsoft.Report.Win</c>) run two checks on their first load and call
+    /// <c>StiLicense.SetNewLicenseKey(null, false)</c> when either reports a problem -
+    /// which erases the installed key, so every later licence test sees an unlicensed
+    /// process. Both checks live in <c>StiLicenseConductor</c>:
+    /// </para>
+    /// <list type="number">
+    /// <item>
+    /// <c>ValidateHarmonyPatches()</c> loads <c>HarmonyLib.Harmony</c> by name, walks
+    /// <c>GetAllPatchedMethods()</c> and flags anything whose type name contains
+    /// <c>rsa</c>, <c>crypto</c> or <c>license</c>, or whose method name contains
+    /// <c>verify</c> or <c>validate</c>. Every patch this library installs is a Harmony
+    /// patch on exactly those methods, so the check always fires on a patched process.
+    /// </item>
+    /// <item>
+    /// <c>ValidateWrongLicenseKey()</c> signs random bytes with a throwaway 1024-bit key
+    /// and verifies them with the same key; a forced-valid <c>RSA.VerifyData</c> makes
+    /// that bogus signature pass, which is read as tampering.
+    /// </item>
+    /// </list>
+    /// <para>
+    /// Both return false with no side effects, so a prefix that returns false is enough.
+    /// </para>
+    /// </remarks>
+    private static void PatchTamperDetection(Harmony harmony, StiPatchOptions options)
+    {
+        if (!options.DefeatTamperDetection) return;
+
+        var conductor = typeof(StiLicense).Assembly
+            .GetType("Stimulsoft.Base.Licences.StiLicenseConductor");
+        if (conductor == null)
+        {
+            // Not every build ships the self-check; nothing to defuse then.
+            Info("StiLicenseConductor not present - no tamper check to neutralise");
+            return;
+        }
+
+        foreach (var name in new[] { "ValidateHarmonyPatches", "ValidateWrongLicenseKey" })
+        {
+            var method = AccessTools.Method(conductor, name, Type.EmptyTypes);
+            if (method == null)
+            {
+                Warn($"StiLicenseConductor.{name} not found");
+                continue;
+            }
+
+            harmony.Patch(method, prefix: new HarmonyMethod(typeof(StiPatcher), nameof(ReturnFalsePrefix)));
+            Info($"StiLicenseConductor.{name} -> false");
+        }
     }
 
     /// <summary>
@@ -380,12 +457,23 @@ public static class StiPatcher
     /// signature blob has the 512-byte shape the engine's SHA256 branch expects.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// <c>Products</c> must not be empty and every expiration must be later than
     /// <c>StiVersion.Created</c>, otherwise <c>IsTrial</c> flips back to true. The user
     /// name is prefixed <c>offline:</c>, the engine's own marker for "never contact the
     /// licensing server". The owner must not contain both <c>board</c> and <c>all</c>:
     /// <c>StiOptions</c> has an obfuscated check that then sets <c>StopBeforePage = 1</c>
     /// and truncates the render.
+    /// </para>
+    /// <para>
+    /// The white-label fields (<c>ProductName</c>, <c>ProductDescription</c>,
+    /// <c>ProductLogo</c>, <c>ProductUrl</c>) stay empty on purpose. A non-blank
+    /// <c>ProductName</c> switches <c>StiAboutForm</c> to its white-label layout, which
+    /// replaces "Stimulsoft Designer" with the product name and hides the version,
+    /// copyright and rights lines. An empty one keeps the stock About box, which for a
+    /// licensed key shows the real version line and - crucially - prints no trial
+    /// warning.
+    /// </para>
     /// </remarks>
     private static StiLicenseKey BuildPerpetualKey()
     {
@@ -400,9 +488,6 @@ public static class StiPatcher
             ActivationDate = new DateTime(2020, 1, 1),
             StartDate = new DateTime(2020, 1, 1),
             EndDate = expires,
-            ProductName = "Stimulsoft Reports",
-            ProductDescription = "Perpetual license (trial mechanism removed)",
-            ProductUrl = "https://www.stimulsoft.com",
         };
 
         // Ultimate satisfies the per-product identity checks on its own; the rest cover
@@ -464,9 +549,15 @@ public static class StiPatcher
                 InvokeValidator(validator, "IsValidInDashboardsDesignerOrOnPlatform",
                     StiProductIdent.Net, key) is true),
             ("GetLicenseKey non-null", InvokeValidator(validator, "GetLicenseKey") is StiLicenseKey),
+            ("IsValidOnAnyPlatform", InvokeValidator(validator, "IsValidOnAnyPlatform", key) is true),
             ("System RSA bypass", SystemRsaBypassLive()),
             ("Engine Crypto.RSA bypass", EngineRsaBypassLive()),
             ("StiHeartbeat.IsLocked==false", !StiHeartbeat.IsLocked),
+            ("StiHeartbeat.LockoutDate==null", StiHeartbeat.LockoutDate == null),
+            ("StiLicenseConductor.ValidateHarmonyPatches==false",
+                InvokeConductor("ValidateHarmonyPatches") is not true),
+            ("StiLicenseConductor.ValidateWrongLicenseKey==false",
+                InvokeConductor("ValidateWrongLicenseKey") is not true),
         };
 
         var failed = 0;
@@ -481,8 +572,30 @@ public static class StiPatcher
         return failed == 0;
     }
 
-    private static object? InvokeValidator(Type? validator, string name, params object?[] args)
+    /// <summary>
+    /// Calls one of the engine's anti-tamper checks. Returns null when the method is
+    /// absent, so a build without the self-check does not fail the assertion.
+    /// </summary>
+    private static object? InvokeConductor(string name)
     {
+        var conductor = typeof(StiLicense).Assembly
+            .GetType("Stimulsoft.Base.Licences.StiLicenseConductor");
+        var method = conductor == null
+            ? null
+            : AccessTools.Method(conductor, name, Type.EmptyTypes);
+        if (method == null) return null;
+
+        try
+        {
+            return method.Invoke(null, null);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static object? InvokeValidator(Type? validator, string name, params object?[] args)    {
         if (validator == null) return null;
 
         foreach (var method in validator.GetMethods(
@@ -563,6 +676,12 @@ public static class StiPatcher
     private static bool ReturnFalsePrefix(ref bool __result)
     {
         __result = false;
+        return false;
+    }
+
+    private static bool ReturnNullPrefix(ref DateTime? __result)
+    {
+        __result = null;
         return false;
     }
 
