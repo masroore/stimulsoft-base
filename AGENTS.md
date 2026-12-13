@@ -23,6 +23,7 @@ Additionally hosts a licensing-research area (all key material is generated loca
 - Analyze a key with the port: `PYTHONPATH=src python -m sti_licensing <keyfile> [--dll Stimulsoft.Base.dll]`.
 - Mint locally-signed keys: `PYTHONPATH=src python -m sti_licensing.creator init [--legacy]` then `make` / `make-trial` / `verify` (anchors under `./sti_anchors/`, `--anchors DIR` to relocate).
 - Format sweep: `dotnet run --project src/export_matrix -- patched`, then rerun with `STI_NO_KEY=1` + `STI_NO_SIGBYPASS=1` and a `trial` tag; expect `dirty: 0` for the patched run.
+- Page sanity check (flags blank pages): `python tools/pdf_pages.py output/ProductsReport.pdf`.
 
 No test project, linter, or CI config exists in this repo beyond the differential harness.
 
@@ -36,6 +37,7 @@ No test project, linter, or CI config exists in this repo beyond the differentia
 - **License key**: none is needed — the patcher installs a synthetic perpetual key and defuses the signature checks. Only Stimulsoft.Reports.Plus (or higher) would be needed for a *genuine* vendor key; a locally minted one is signed by a self-generated anchor and fails the engine's inlined vendor-modulus checks, which is exactly why the RSA bypass exists. `StiLicense.Key` must still be valid Base-64 if you set one manually.
 - **Code-built reports require an explicit dictionary data source**: calling `report.RegData(...)` alone is not enough for `DataBand` expressions like `{Products.Name}` to compile. You must also add a `StiDataTableSource` to `report.Dictionary.DataSources`, and the order matters: add to dictionary, set `.DataTable`, then call `.FillColumns()` (see `src/harmony_test/DemoRunner.cs:37-44`).
 - **Band hierarchy**: components are placed via `page.Components.Add(band)` and text via `band.Components.Add(text)`; positions/sizes use `RectangleD` in report units, not pixels.
+- **`new StiReport()` already contains a page**: the constructor calls `Pages.Add(...)` with a default Letter-sized page, so `report.Pages.Add(myPage)` yields two pages and every export starts with a blank one. `DemoRunner.CreateReport()` calls `report.Pages.Clear()` / `RenderedPages.Clear()` first. Symptom to watch for: `Rendered pages:` one higher than expected, and a PDF whose first page has a ~5-byte content stream — `python tools/pdf_pages.py <file.pdf>` reports this directly.
 - **Aggregates**: expressions like `{Sum(Products.Price)}` work in band text (used in the footer).
 
 ## Conventions

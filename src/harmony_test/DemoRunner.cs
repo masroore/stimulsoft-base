@@ -26,7 +26,13 @@ public static class DemoRunner
         table.Rows.Add("Mouse", 24.90m, 60);
 
         // 2. Create a report and register the data
+        // The StiReport constructor always installs its own default Letter-sized
+        // page (Pages.Add in the ctor), so it has to be dropped before adding the
+        // page this demo builds. Otherwise every exported document starts with a
+        // blank page, and the report silently renders two pages instead of one.
         var report = new StiReport();
+        report.Pages.Clear();
+        report.RenderedPages.Clear();
         report.RegData("Products", table);
 
         // For code-built reports the dictionary needs an explicit data source
