@@ -34,19 +34,35 @@ public sealed class StiPatchOptions
     public bool ClearLockoutGate { get; set; } = true;
 
     /// <summary>
-    /// Receives human-readable progress. Null (default) keeps the library silent, which
-    /// is what a library should do; pass <c>Console.WriteLine</c> for a console host.
+    /// Where diagnostics go. Defaults to <see cref="StiPatchLogTarget.None"/>, because a
+    /// library should not write to a host's terminal - console apps opt into
+    /// <see cref="StiPatchLogTarget.Console"/>, web and desktop apps usually into
+    /// <see cref="StiPatchLogTarget.Trace"/> or their own logger through
+    /// <see cref="StiPatchLogTarget.Sink"/>.
     /// </summary>
-    public Action<string>? Log { get; set; }
+    public StiPatchLogTarget LogTarget { get; set; } = StiPatchLogTarget.None;
+
+    /// <summary>
+    /// Receives structured entries when <see cref="LogTarget"/> is
+    /// <see cref="StiPatchLogTarget.Sink"/>. Adapters for <c>ILogger</c>, NLog, Serilog
+    /// and friends are a one-line lambda over <see cref="StiPatchLogEntry.Level"/> and
+    /// <see cref="StiPatchLogEntry.Message"/>.
+    /// </summary>
+    public Action<StiPatchLogEntry>? LogSink { get; set; }
 
     /// <summary>
     /// Maps the two documented escape-hatch environment variables onto options:
     /// <c>STI_NO_SIGBYPASS=1</c> disables <see cref="ForceSignatureVerification"/> and
     /// <c>STI_NO_KEY=1</c> disables <see cref="InstallLicenseKey"/>.
     /// </summary>
-    public static StiPatchOptions FromEnvironment(Action<string>? log = null) => new()
+    /// <param name="logTarget">Where to send diagnostics; silent by default.</param>
+    /// <param name="sink">Custom sink, used when <paramref name="logTarget"/> is Sink.</param>
+    public static StiPatchOptions FromEnvironment(
+        StiPatchLogTarget logTarget = StiPatchLogTarget.None,
+        Action<StiPatchLogEntry>? sink = null) => new()
     {
-        Log = log,
+        LogTarget = logTarget,
+        LogSink = sink,
         ForceSignatureVerification = Environment.GetEnvironmentVariable("STI_NO_SIGBYPASS") != "1",
         InstallLicenseKey = Environment.GetEnvironmentVariable("STI_NO_KEY") != "1",
     };

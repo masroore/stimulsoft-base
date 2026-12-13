@@ -73,7 +73,7 @@ public static class Program
 
     public static int Main(string[] args)
     {
-        StiPatcher.Apply(StiPatchOptions.FromEnvironment(Console.WriteLine));
+        StiPatcher.Apply(StiPatchOptions.FromEnvironment(StiPatchLogTarget.Console));
 
         var tag = args.Length > 0 ? args[0] : "run";
         var markers = CollectMarkers();

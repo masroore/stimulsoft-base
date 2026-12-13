@@ -35,7 +35,8 @@ public static class StiPatcher
     private static readonly object Gate = new();
     private static StiLicenseKey? perpetualKey;
     private static StiPatchResult? current;
-    private static Action<string> log = _ => { };
+    private static StiPatchLogTarget logTarget = StiPatchLogTarget.None;
+    private static Action<StiPatchLogEntry>? logSink;
     private static List<string>? failures;
 
     /// <summary>Result of the most recent <see cref="Apply"/>, or null if not applied.</summary>
@@ -61,7 +62,8 @@ public static class StiPatcher
             if (current != null) return current;
 
             options ??= new StiPatchOptions();
-            log = options.Log ?? (_ => { });
+            logTarget = options.LogTarget;
+            logSink = options.LogSink;
             failures = new List<string>();
 
             var result = new StiPatchResult(failures);
@@ -82,10 +84,10 @@ public static class StiPatcher
             }
             catch (Exception ex)
             {
-                Fail($"fatal: {ex.Message}");
+                Error($"fatal: {ex.Message}");
             }
 
-            Report($"== {result} ==");
+            Info($"== {result} ==");
             current = result;
             return result;
         }
@@ -114,7 +116,7 @@ public static class StiPatcher
     {
         if (!options.ForceSignatureVerification)
         {
-            Report("! ForceSignatureVerification is off - the trial watermark WILL be drawn");
+            Warn("ForceSignatureVerification is off - the trial watermark WILL be drawn");
             return 0;
         }
 
@@ -175,12 +177,12 @@ public static class StiPatcher
                 }
                 catch (Exception ex)
                 {
-                    Fail($"{type.Name}.{method.Name}: {ex.Message}");
+                    Error($"{type.Name}.{method.Name}: {ex.Message}");
                 }
             }
         }
 
-        Report($"✓ RSA signature checks forced valid: {patched} ({rsaTypes.Count} type(s) scanned)");
+        Info($"RSA signature checks forced valid: {patched} ({rsaTypes.Count} type(s) scanned)");
         return patched;
     }
 
@@ -195,12 +197,12 @@ public static class StiPatcher
         var method = AccessTools.Method(typeof(StiLicense), "IsValidUserName", new[] { typeof(string) });
         if (method == null)
         {
-            Fail("StiLicense.IsValidUserName(string) not found");
+            Error("StiLicense.IsValidUserName(string) not found");
             return;
         }
 
         harmony.Patch(method, prefix: new HarmonyMethod(typeof(StiPatcher), nameof(ReturnTruePrefix)));
-        Report("✓ StiLicense.IsValidUserName -> true");
+        Info("StiLicense.IsValidUserName -> true");
     }
 
     /// <summary>
@@ -224,13 +226,13 @@ public static class StiPatcher
 
         if (method == null)
         {
-            Fail("StiLicenseKeyValidator.GetLicenseKey() not found");
+            Error("StiLicenseKeyValidator.GetLicenseKey() not found");
             return;
         }
 
         harmony.Patch(method, postfix: new HarmonyMethod(
             typeof(StiPatcher), nameof(GetLicenseKeyPostfix)));
-        Report("✓ StiLicenseKeyValidator.GetLicenseKey -> perpetual key");
+        Info("StiLicenseKeyValidator.GetLicenseKey -> perpetual key");
     }
 
     /// <summary>
@@ -245,7 +247,7 @@ public static class StiPatcher
             .GetType("Stimulsoft.Base.Licenses.StiTrialState");
         if (trialState == null)
         {
-            Fail("StiTrialState not found");
+            Error("StiTrialState not found");
             return;
         }
 
@@ -257,7 +259,7 @@ public static class StiPatcher
         if (daysLeft != null)
             harmony.Patch(daysLeft, prefix: new HarmonyMethod(typeof(StiPatcher), nameof(DaysLeftPrefix)));
 
-        Report($"✓ StiTrialState pinned to Silent " +
+        Info($"StiTrialState pinned to Silent " +
                $"({(phase != null ? "phase" : "-")}/{(daysLeft != null ? "days" : "-")})");
     }
 
@@ -277,12 +279,12 @@ public static class StiPatcher
         var getter = AccessTools.PropertyGetter(typeof(StiHeartbeat), nameof(StiHeartbeat.IsLocked));
         if (getter == null)
         {
-            Fail("StiHeartbeat.IsLocked not found");
+            Error("StiHeartbeat.IsLocked not found");
             return;
         }
 
         harmony.Patch(getter, prefix: new HarmonyMethod(typeof(StiPatcher), nameof(ReturnFalsePrefix)));
-        Report("✓ StiHeartbeat.IsLocked -> false");
+        Info("StiHeartbeat.IsLocked -> false");
     }
 
     /// <summary>
@@ -299,8 +301,8 @@ public static class StiPatcher
     {
         if (!options.InstallLicenseKey)
         {
-            Report("! InstallLicenseKey is off - StiLicense.Key left empty");
-            Report("! (keyless run: only valid while the RSA bypass is active)");
+            Warn("InstallLicenseKey is off - StiLicense.Key left empty");
+            Warn("(keyless run: only valid while the RSA bypass is active)");
             return;
         }
 
@@ -315,7 +317,7 @@ public static class StiPatcher
 
         if (encrypt == null || setNew == null)
         {
-            Fail("license key plumbing not found (EncryptToString / SetNewLicenseKey)");
+            Error("license key plumbing not found (EncryptToString / SetNewLicenseKey)");
             return;
         }
 
@@ -325,7 +327,7 @@ public static class StiPatcher
         // the watermark can be observed.
         setNew.Invoke(null, new object[] { encoded, false });
 
-        Report($"✓ StiLicense.Key = perpetual key ({encoded.Length} chars)");
+        Info($"StiLicense.Key = perpetual key ({encoded.Length} chars)");
     }
 
     /// <summary>
@@ -384,7 +386,7 @@ public static class StiPatcher
         var field = typeof(StiLicense).GetField("licenseKey", BindingFlags.Static | BindingFlags.NonPublic);
         var installed = field?.GetValue(null) is StiLicenseKey;
 
-        Report($"License state: " +
+        Info($"License state: " +
                $"key={(string.IsNullOrEmpty(StiLicense.Key) ? "none" : "set")}, " +
                $"licenseKey={(installed ? "loaded" : "none")}");
     }
@@ -427,10 +429,10 @@ public static class StiPatcher
         {
             if (check.Ok) continue;
             failed++;
-            Fail($"check failed: {check.Name}");
+            Error($"check failed: {check.Name}");
         }
 
-        if (failed == 0) Report("✓ every trial gate takes the licensed branch");
+        if (failed == 0) Info("every trial gate takes the licensed branch");
         return failed == 0;
     }
 
@@ -492,13 +494,18 @@ public static class StiPatcher
         }
     }
 
-    private static void Report(string message) => log(message);
+    private static void Info(string message) => Write(StiPatchLogLevel.Information, message);
 
-    private static void Fail(string message)
+    private static void Warn(string message) => Write(StiPatchLogLevel.Warning, message);
+
+    private static void Error(string message)
     {
         failures!.Add(message);
-        log("! " + message);
+        Write(StiPatchLogLevel.Error, message);
     }
+
+    private static void Write(StiPatchLogLevel level, string message) =>
+        StiPatchLogWriter.Write(logTarget, logSink, new StiPatchLogEntry(level, message));
 
     // --- Harmony targets -------------------------------------------------
 

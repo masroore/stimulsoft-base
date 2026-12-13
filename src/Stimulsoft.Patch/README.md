@@ -31,13 +31,12 @@ Harmony patches are process-wide, so applying early also covers lazily-loaded ex
 
 ### Options
 
-Everything defaults to "trial removed". Logging is opt-in, because a library should not
-write to your console:
+Everything defaults to "trial removed", and logging defaults to **silent** — a library
+should not write to its host:
 
 ```csharp
 StiPatcher.Apply(new StiPatchOptions
 {
-    Log = Console.WriteLine,           // progress output; null (default) is silent
     ForceSignatureVerification = true, // the load-bearing patch
     InstallLicenseKey = true,          // register the synthetic perpetual key
     BypassOwnerBlocklist = true,
@@ -46,9 +45,56 @@ StiPatcher.Apply(new StiPatchOptions
 });
 ```
 
-`StiPatchOptions.FromEnvironment(log)` maps the A/B escape hatches onto options:
-`STI_NO_SIGBYPASS=1` disables signature verification (the watermark comes back — a
+### Logging
+
+The patcher reports what it did as structured entries (`Level` + `Message`). Pick where
+they go — the choice matters because not every host is a console app:
+
+| `LogTarget` | behaviour | good for |
+| --- | --- | --- |
+| `None` (default) | nothing is emitted | libraries, production |
+| `Console` | writes to stdout, `✓` / `!` / `ERROR:` prefixed | CLI tools |
+| `Trace` | `Trace.WriteLine(msg, "Stimulsoft.Patch")`, so **existing listeners** collect it | ASP.NET / WPF / WinForms / services |
+| `Sink` | forwards `StiPatchLogEntry` to `LogSink` | `ILogger`, Serilog, NLog, anything |
+
+**Console app**
+
+```csharp
+StiPatcher.Apply(StiPatchOptions.FromEnvironment(StiPatchLogTarget.Console));
+```
+
+**Web app (ASP.NET Core)** — no dependency on `Microsoft.Extensions.Logging`; adapt in one line
+and keep levels, categories and scopes:
+
+```csharp
+var sink = StiPatchOptions.FromEnvironment(StiPatchLogTarget.Sink);
+sink.LogSink = entry => logger.Log(
+    entry.Level switch
+    {
+        StiPatchLogLevel.Error => LogLevel.Error,
+        StiPatchLogLevel.Warning => LogLevel.Warning,
+        StiPatchLogLevel.Debug => LogLevel.Debug,
+        _ => LogLevel.Information,
+    },
+    "{Message}", entry.Message);
+
+StiPatcher.Apply(sink);   // in Program.cs / Startup, before the first StiReport
+```
+
+**Windows desktop app** — `Trace` costs nothing and shows up in the debugger, a listener
+you already configured, or a log file:
+
+```csharp
+StiPatcher.Apply(StiPatchOptions.FromEnvironment(StiPatchLogTarget.Trace));
+// optionally: Trace.Listeners.Add(new TextWriterTraceListener("patch.log"));
+```
+
+`StiPatchOptions.FromEnvironment(logTarget, sink)` also maps the A/B escape hatches onto
+options: `STI_NO_SIGBYPASS=1` disables signature verification (the watermark comes back — a
 negative control, not a supported mode) and `STI_NO_KEY=1` skips key installation.
+
+Because `Apply()` is idempotent, the log target is fixed at the first call; configure it
+before `Apply`, not afterwards.
 
 ## Check the result
 
