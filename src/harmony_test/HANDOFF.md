@@ -135,6 +135,39 @@ A/B controls via environment variables:
 `STI_NO_SIGBYPASS=1` proves the RSA bypass is what removes the watermark, and `STI_NO_KEY=1` proves no
 key is needed.
 
+## Target frameworks
+
+The same sources build and run on **.NET 10 and .NET Framework 4.7.2** — the engine and Lib.Harmony both
+ship a `net472` target, so `src/harmony_test` multi-targets `net10.0;net472`. Two things differ per runtime
+and are handled rather than assumed:
+
+* **Where the RSA verifier lives.** It is `mscorlib` on .NET Framework and `System.Security.Cryptography`
+  on .NET, with implementations such as `RSACng` possibly in a third assembly. The patcher therefore
+  collects concrete `RSA`-derived types from the core assembly *and every already-loaded assembly*
+  (deduplicated) instead of from one hard-coded assembly. On .NET 10 that reaches 15 methods across
+  6 types; on 4.7.2 it reaches 10 across 4 — fewer overloads exist there, and the gates use the ones
+  that do.
+* **`RSA.Create(int)` does not exist on .NET Framework**, so the self-check uses `RSA.Create()`.
+
+.NET Framework projects default to C# 7.3, so the project sets `LangVersion latest` to compile the
+top-level statements and nullable annotations.
+
+Run the 4.7.2 build directly (it is a .NET Framework executable, not a `dotnet run` target):
+
+```powershell
+dotnet build src/harmony_test/harmony_test.csproj
+cd src/harmony_test/bin/Debug/net472
+.\harmony_test.exe
+```
+
+Verified on both runtimes: 1 page, `WATERMARK_MARKERS = 0`, 7 text bands with no overlap, and the
+`STI_NO_SIGBYPASS=1` control brings the watermark back (2 markers on .NET 10, 1 on 4.7.2 — the 4.7.2
+exporter emits a slightly different watermark stream).
+
+One rendering difference to expect: .NET Framework draws text with ClearType subpixel antialiasing, so
+glyph pixels are tinted rather than grey. `tools/png_rows.py` therefore detects ink by luminance, not by
+per-channel thresholds.
+
 ## Known limits
 
 These are properties of the engine, not gaps in the patch, but they are worth knowing before relying on it:
@@ -158,7 +191,10 @@ These are properties of the engine, not gaps in the patch, but they are worth kn
 - `Program.cs`, `DemoRunner.cs` — demo harness; the repo-root `Program.cs` shares the same patcher and
   runner, and `DemoRunner.CreateReport()` is shared with the matrix verifier
 - `src/export_matrix/` — per-format trial-artifact verifier
-- `tools/pdf_watermark_check.py`, `tools/png_diff.py`, `tools/png_gray_check.py` — watermark detection
-  used for the A/B runs
+- `tools/pdf_watermark_check.py`, `tools/pdf_pages.py`, `tools/png_diff.py`, `tools/png_gray_check.py`,
+  `tools/png_rows.py` — watermark, page and layout detection used for the A/B runs
+
+`src/harmony_test` targets `net10.0;net472`; `src/export_matrix` and the repo-root demo target
+`net10.0` only (the matrix verifier uses `ZLibStream`, which .NET Framework lacks).
 
 Pinned to `Stimulsoft.Reports.Engine` 2026.4.4 (latest stable), `Lib.Harmony` 2.4.2.

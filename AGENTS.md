@@ -19,6 +19,7 @@ Additionally hosts a licensing-research area (all key material is generated loca
 - Run: `dotnet run`
 - Build: `dotnet build`
 - Output files land in `output/` (created at runtime, relative to working directory).
+- .NET Framework 4.7.2 harness: `src/harmony_test` multi-targets `net10.0;net472`; `dotnet build src/harmony_test/harmony_test.csproj` then run `src/harmony_test/bin/Debug/net472/harmony_test.exe` directly (it is not a `dotnet run` target).
 - Differential licensing tests: `dotnet build src/sti_diff_runner/StiDiffRunner.csproj` then `PYTHONPATH=src python -m sti_licensing.diff` (expects the NuGet-cached Stimulsoft.Base.dll; override with `--dll`).
 - Analyze a key with the port: `PYTHONPATH=src python -m sti_licensing <keyfile> [--dll Stimulsoft.Base.dll]`.
 - Mint locally-signed keys: `PYTHONPATH=src python -m sti_licensing.creator init [--legacy]` then `make` / `make-trial` / `verify` (anchors under `./sti_anchors/`, `--anchors DIR` to relocate).

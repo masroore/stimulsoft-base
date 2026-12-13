@@ -91,13 +91,43 @@ namespace harmony_test
             }
 
             var rsaTypes = new List<Type> { typeof(System.Security.Cryptography.RSA) };
+            var seen = new HashSet<Type> { typeof(System.Security.Cryptography.RSA) };
 
-            foreach (var t in typeof(System.Security.Cryptography.RSA).Assembly.GetTypes())
-                if (!t.IsAbstract && typeof(System.Security.Cryptography.RSA).IsAssignableFrom(t))
-                    rsaTypes.Add(t);
+            void AddConcreteTypes(Assembly assembly)
+            {
+                Type?[] types;
+                try
+                {
+                    types = assembly.GetTypes();
+                }
+                catch (ReflectionTypeLoadException ex)
+                {
+                    types = ex.Types;
+                }
+                catch
+                {
+                    return;
+                }
+
+                foreach (var type in types)
+                {
+                    if (type == null || type.IsAbstract) continue;
+                    if (!typeof(System.Security.Cryptography.RSA).IsAssignableFrom(type)) continue;
+                    if (seen.Add(type)) rsaTypes.Add(type);
+                }
+            }
+
+            // Which assembly holds the concrete verifier is framework-dependent: the
+            // core library (mscorlib) on .NET Framework, System.Security.Cryptography
+            // on .NET, and implementations such as RSACng may live in yet another
+            // assembly. Scanning everything already loaded covers both runtimes
+            // instead of guessing one.
+            AddConcreteTypes(typeof(System.Security.Cryptography.RSA).Assembly);
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                AddConcreteTypes(assembly);
 
             var stiRsa = typeof(StiLicense).Assembly.GetType("Stimulsoft.Base.Crypto.RSA");
-            if (stiRsa != null) rsaTypes.Add(stiRsa);
+            if (stiRsa != null && seen.Add(stiRsa)) rsaTypes.Add(stiRsa);
 
             int patched = 0;
             foreach (var type in rsaTypes)
@@ -123,7 +153,7 @@ namespace harmony_test
                 }
             }
 
-            Console.WriteLine($"[StiPatcher] ✓ RSA signature checks forced valid: {patched}");
+            Console.WriteLine($"[StiPatcher] ✓ RSA signature checks forced valid: {patched} ({rsaTypes.Count} type(s) scanned)");
         }
 
         /// <summary>
@@ -409,8 +439,9 @@ namespace harmony_test
         {
             try
             {
-                using var rsa = System.Security.Cryptography.RSA.Create(2048);
-                var bogus = new byte[rsa.KeySize / 8];
+                // No key-size argument: RSA.Create(int) does not exist on .NET Framework.
+                using var rsa = System.Security.Cryptography.RSA.Create();
+                var bogus = new byte[256];
                 return rsa.VerifyData(
                     new byte[] { 1, 2, 3 }, bogus,
                     System.Security.Cryptography.HashAlgorithmName.SHA256,
