@@ -20,7 +20,7 @@ anchors; nothing here interoperates with vendor-issued keys.
 
 ```
 Program.cs                     Demo entry: applies the patch, then renders/exports
-src/Stimulsoft.Patch/          Reusable patcher library (net10.0;net472, packable)
+src/Stimulsoft.Patch/          Reusable patcher library (net10.0;net472, NuGet package)
 src/harmony_test/              Demo runner, root-cause write-up, 4.7.2 harness
 src/export_matrix/             Exports every format and scans for trial artifacts
 src/sti_licensing/             sti-licensing Python package (see its README)
@@ -30,6 +30,7 @@ tools/pdf_*.py, png_*.py       Watermark, page and layout verification helpers
 samples/                       Official WinForms demo suite, recreated and patched
 output/                        Exported report artifacts (created at runtime)
 artifacts/                     NuGet package output from `dotnet pack`
+LICENSE                        MIT (applies to this repository)
 ```
 
 ## Requirements
@@ -50,9 +51,34 @@ renders it, and writes `output/ProductsReport.pdf` and `output/ProductsReport.pn
 files are deleted before export and then reported with size and write time, so a stale
 file from an earlier run can never be mistaken for fresh output.
 
-How the trial mechanism is defeated, why it takes six patch groups, and what the known
-limits are: [`src/harmony_test/HANDOFF.md`](src/harmony_test/HANDOFF.md). To consume the
-library from your own app: [`src/Stimulsoft.Patch/README.md`](src/Stimulsoft.Patch/README.md).
+How the trial mechanism is defeated, why it takes seven patch groups, and what the known
+limits are: [`src/harmony_test/HANDOFF.md`](src/harmony_test/HANDOFF.md).
+
+## Using the patcher in another project
+
+`src/Stimulsoft.Patch` is a self-contained NuGet library (`net10.0` + `net472`) with
+package README, license and symbols. Pack it, then reference it like any other package:
+
+```bash
+dotnet pack src/Stimulsoft.Patch/Stimulsoft.Patch.csproj -c Release -o artifacts
+dotnet add package Stimulsoft.Patch --version 2026.4.4 --source ./artifacts
+```
+
+Call `StiPatcher.Apply()` once at startup, before the first `StiReport`, and check the
+result:
+
+```csharp
+using Stimulsoft.Patch;
+
+var patch = StiPatcher.Apply();
+if (!patch.Patched || !patch.LicensedStateVerified)
+    throw new InvalidOperationException(string.Join("; ", patch.Failures));
+```
+
+The package id, versioning scheme, options, logging adapters, engine compatibility matrix
+and troubleshooting table are documented in
+[`src/Stimulsoft.Patch/README.md`](src/Stimulsoft.Patch/README.md) — that file is also the
+package README shown on a NuGet feed.
 
 ## WinForms samples
 
@@ -126,7 +152,7 @@ nothing interoperates with vendor-issued keys.
 | Build everything | `dotnet build stimulsoft.slnx` |
 | Build the WinForms samples | `dotnet build samples/Samples.sln` |
 | Smoke-test all 39 samples | `pwsh -NoProfile -File samples/smoke-test.ps1` |
-| Pack the patcher library | `dotnet pack src/Stimulsoft.Patch/Stimulsoft.Patch.csproj -o artifacts` |
+| Pack the patcher library | `dotnet pack src/Stimulsoft.Patch/Stimulsoft.Patch.csproj -c Release -o artifacts` (`.nupkg` + `.snupkg`) |
 | Run on .NET Framework 4.7.2 | `dotnet build src/harmony_test/harmony_test.csproj` then run `src/harmony_test/bin/Debug/net472/harmony_test.exe` |
 | Format sweep (both runtimes) | `dotnet run --project src/export_matrix -- patched` |
 | A/B negative control | set `STI_NO_KEY=1` and `STI_NO_SIGBYPASS=1`, rerun, expect watermarks |
@@ -160,3 +186,8 @@ not a supported mode — the library prints that the watermark **will** be drawn
   `Stimulsoft.Reports.Engine` 2026.4.4. `StiPatcher.Apply()` returns a `StiPatchResult`, so
   a host on another engine version can detect that the patch did not fully apply instead
   of silently shipping a watermarked report.
+
+## License
+
+MIT — see [`LICENSE`](LICENSE). This repository is not affiliated with Stimulsoft; the
+engine remains licensed under Stimulsoft's own terms.

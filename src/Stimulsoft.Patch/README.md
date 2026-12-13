@@ -1,55 +1,262 @@
 # Stimulsoft.Patch
 
-Reusable library that removes the Stimulsoft Reports trial mechanism at runtime.
-Targets **`net10.0`** and **`net472`**, so the same assembly serves modern .NET and
-.NET Framework applications.
+Removes the [Stimulsoft Reports](https://www.stimulsoft.com/) trial mechanism at
+runtime — no license key, no watermark, no post-processing. Exports are the engine's
+ordinary licensed output.
 
-It patches the engine's licensing decisions instead of its output, so exports are the
-engine's normal licensed output — nothing is stripped or post-processed. No license key
-is required.
+| | |
+| --- | --- |
+| **Targets** | `net10.0`, `net472` (.NET Framework 4.7.2 and later) |
+| **Engine** | built and verified against `Stimulsoft.Reports.Engine` **2026.4.4** |
+| **Package** | `Stimulsoft.Patch` (version = engine baseline) |
+| **License** | MIT |
 
-## Use it
+The library patches the engine's licensing *decisions* (the ~20 copy-pasted trial gates
+and their shared sources) with [Harmony](https://github.com/pardeike/Harmony). Nothing
+is stripped from the generated document: the exporters run their normal licensed path.
 
-Reference the project (or a local `dotnet pack` output):
+> This package contains no Stimulsoft assemblies. It depends on
+> `Stimulsoft.Reports.Engine`, which you obtain under Stimulsoft's own terms; you are
+> responsible for complying with them. This project is not affiliated with Stimulsoft.
 
-```xml
-<ProjectReference Include="path\to\Stimulsoft.Patch\Stimulsoft.Patch.csproj" />
+---
+
+## Install
+
+### From a local package
+
+Build the package, then add it from the output directory:
+
+```bash
+dotnet pack src/Stimulsoft.Patch/Stimulsoft.Patch.csproj -c Release -o artifacts
+dotnet add package Stimulsoft.Patch --version 2026.4.4 --source ./artifacts
 ```
 
-Call `Apply()` **once at startup, before creating the first `StiReport`**:
+`dotnet pack` writes `Stimulsoft.Patch.2026.4.4.nupkg` plus a symbols package
+(`.snupkg`) for SourceLink-enabled debugging.
+
+### From a project reference
+
+If you keep this repository next to your app:
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="..\Stimulsoft.Patch\Stimulsoft.Patch.csproj" />
+</ItemGroup>
+```
+
+### Requirements
+
+- A **.NET 10** or **.NET Framework 4.7.2+** application. (The package does not target
+  .NET 8/9; a .NET 8 or 9 host cannot consume these assets.)
+- `Stimulsoft.Reports.Engine` — normally already in the app; the package also declares
+  it as a dependency.
+- No license key, activation call or network access.
+
+---
+
+## Quick start
+
+Call `Apply()` **once, before the first `StiReport` is created**, and check the result:
 
 ```csharp
 using Stimulsoft.Patch;
 
 var patch = StiPatcher.Apply();
-if (!patch.Patched)
-    Console.WriteLine($"patch incomplete: {string.Join(", ", patch.Failures)}");
+
+if (!patch.Patched || !patch.LicensedStateVerified)
+{
+    throw new InvalidOperationException(
+        $"Stimulsoft.Patch did not apply cleanly on engine {patch.EngineVersion}: " +
+        string.Join("; ", patch.Failures));
+}
 ```
 
-Harmony patches are process-wide, so applying early also covers lazily-loaded exporters.
-`Apply()` is idempotent — repeat calls return the cached result.
+That is the whole setup. Harmony patches are process-wide, so applying early also covers
+exporters and designers that load lazily. `Apply()` is idempotent: later calls return the
+first result — including the logging configuration, which is therefore fixed by the first
+call.
 
-### Options
+### Console app
 
-Everything defaults to "trial removed", and logging defaults to **silent** — a library
-should not write to its host:
+```csharp
+// Program.cs — before any StiReport is constructed
+StiPatcher.Apply(StiPatchOptions.FromEnvironment(StiPatchLogTarget.Console));
+```
+
+### ASP.NET Core
+
+```csharp
+var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
+
+var logger = app.Services.GetRequiredService<ILoggerFactory>()
+    .CreateLogger("Stimulsoft.Patch");
+
+var options = StiPatchOptions.FromEnvironment(StiPatchLogTarget.Sink);
+options.LogSink = entry => logger.Log(
+    entry.Level switch
+    {
+        StiPatchLogLevel.Error => LogLevel.Error,
+        StiPatchLogLevel.Warning => LogLevel.Warning,
+        StiPatchLogLevel.Debug => LogLevel.Debug,
+        _ => LogLevel.Information,
+    },
+    "{Message}", entry.Message);
+
+StiPatcher.Apply(options);
+
+app.MapGet("/report", () => /* render/export */);
+app.Run();
+```
+
+### WinForms
+
+```csharp
+[STAThread]
+private static void Main()
+{
+    // First statement: several sample forms build their report in the constructor.
+    StiPatcher.Apply();
+
+    ApplicationConfiguration.Initialize();   // .NET 6+
+    Application.Run(new MainForm());
+}
+```
+
+On .NET Framework use the classic `Application.EnableVisualStyles()` /
+`Application.SetCompatibleTextRenderingDefault(false)` pair instead.
+
+### WPF
+
+```csharp
+protected override void OnStartup(StartupEventArgs e)
+{
+    StiPatcher.Apply();
+    base.OnStartup(e);
+}
+```
+
+### Libraries and plugin hosts
+
+Let the **host application** call `Apply()` at startup. Do not hide it in a static
+constructor: Harmony patches are process-wide and must be installed before any component
+can create a `StiReport`. A `[ModuleInitializer]` works only if you control load order.
+
+---
+
+## What it changes
+
+| # | Target | Effect |
+| --- | --- | --- |
+| 1 | every concrete `System.Security.Cryptography.RSA.VerifyData`/`VerifyHash` **and** `Stimulsoft.Base.Crypto.RSA` | signature verification returns `true`; this is the load-bearing patch, because each exporter re-verifies the key against its own inlined vendor modulus |
+| 2 | `StiLicenseKeyValidator.GetLicenseKey()` | never returns `null` — a synthetic perpetual key is substituted, so no gate dereferences a missing key and `IsTrial` is `false` |
+| 3 | `StiLicense.IsValidUserName(string)` | owner block-list bypassed so `SetNewLicenseKey` accepts the synthetic owner |
+| 4 | `StiLicense.SetNewLicenseKey` (invoked once) | installs a real key string, because several subsystems branch on `string.IsNullOrEmpty(StiLicense.Key)` |
+| 5 | `StiTrialState.GetPhase()` / `GetDaysLeft()` | pinned to `Silent` / `int.MaxValue`, so the "Your trial is over!" page is never added |
+| 6 | `StiHeartbeat.IsLocked` / `LockoutDate` | forced `false` / `null`, so the seat-limit page and dialog never appear |
+| 7 | `StiLicenseConductor.ValidateHarmonyPatches()` / `ValidateWrongLicenseKey()` | the WinForms designer/viewer self-check reports "clean" instead of deleting the key |
+
+Everything happens in memory. No engine file on disk is modified.
+
+---
+
+## Options
+
+All defaults already mean "trial fully removed". Change them only for a negative control
+or a host-specific setup:
 
 ```csharp
 StiPatcher.Apply(new StiPatchOptions
 {
-    ForceSignatureVerification = true, // the load-bearing patch
-    InstallLicenseKey = true,          // register the synthetic perpetual key
+    ForceSignatureVerification = true,
+    InstallLicenseKey = true,
     BypassOwnerBlocklist = true,
     PinTrialClock = true,
     ClearLockoutGate = true,
-    DefeatTamperDetection = true,      // stop the designer/viewer deleting the key
+    DefeatTamperDetection = true,
 });
 ```
 
-### Customizing the synthetic key
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `ForceSignatureVerification` | `true` | Force RSA verification to succeed. Turning it off re-enables the engine's checks and the watermark returns — a diagnostic, not a supported mode. |
+| `InstallLicenseKey` | `true` | Register the synthetic perpetual key through `StiLicense`. Off leaves `StiLicense.Key` empty. |
+| `BypassOwnerBlocklist` | `true` | `StiLicense.IsValidUserName` → `true`. |
+| `PinTrialClock` | `true` | Trial phase `Silent`, days left `int.MaxValue`. |
+| `ClearLockoutGate` | `true` | `StiHeartbeat.IsLocked` → `false`, `LockoutDate` → `null`. |
+| `DefeatTamperDetection` | `true` | Neutralise the designer/viewer self-check. Off is only useful as a negative control. |
+| `LogTarget` | `None` | Where diagnostics go (see below). |
+| `LogSink` | `null` | Receives `StiPatchLogEntry` when `LogTarget` is `Sink`. |
+| `PerpetualKey` | `null` | Overrides for the synthetic key (see below). |
+
+`StiPatchOptions.FromEnvironment(logTarget, sink)` reads the escape hatches:
+`STI_NO_SIGBYPASS=1` disables signature forcing and `STI_NO_KEY=1` skips key
+installation. Both are for A/B testing — the patched path is the default.
+
+---
+
+## Result and verification
+
+`Apply()` returns a `StiPatchResult` rather than throwing, because the patch targets are
+engine-specific:
+
+| Member | Meaning |
+| --- | --- |
+| `Patched` | no patch or verification failed |
+| `LicensedStateVerified` | the engine reports a licensed state for every gate input |
+| `EngineVersionVerified` | the loaded engine matches the validated baseline |
+| `EngineVersion` | the engine version actually loaded |
+| `RsaMethodsPatched` | how many RSA methods were redirected (15 on .NET 10, 10 on .NET Framework) |
+| `Failures` | anything that failed; empty on success |
+
+`LicensedStateVerified` is a runtime assertion: the library probes every gate condition
+(product validity, `IsTrial`, both RSA implementations, the trial clock, the lock-out gate
+and the self-check) after patching. A clean result is stronger than scanning one export.
+
+For an end-to-end check, export a report and confirm there is no watermark. The repository
+ships the same helpers used to validate it:
+
+- `python tools/pdf_watermark_check.py <file.pdf>` — trial markers in a PDF
+- `python tools/png_rows.py <file.png>` — text bands/layout in a PNG
+- `dotnet run --project src/export_matrix -- patched` — every export format, both runtimes
+
+---
+
+## Logging
+
+A library should not write to its host, so the default is silent (`None`). Diagnostics are
+structured (`Level` + `Message`); pick the destination once:
+
+| `LogTarget` | Behaviour | Good for |
+| --- | --- | --- |
+| `None` (default) | nothing is emitted | libraries, production |
+| `Console` | stdout with `✓` / `!` / `ERROR:` prefixes | CLI tools, demos |
+| `Trace` | `Trace.WriteLine(msg, "Stimulsoft.Patch")`; existing listeners collect it | ASP.NET, WPF, WinForms, services |
+| `Sink` | forwards `StiPatchLogEntry` to `LogSink` | `ILogger`, Serilog, NLog, anything else |
+
+Console:
+
+```csharp
+StiPatcher.Apply(StiPatchOptions.FromEnvironment(StiPatchLogTarget.Console));
+```
+
+Desktop / service (no logger dependency, shows up in the debugger or a configured
+listener):
+
+```csharp
+StiPatcher.Apply(StiPatchOptions.FromEnvironment(StiPatchLogTarget.Trace));
+// optionally: Trace.Listeners.Add(new TextWriterTraceListener("stimulsoft-patch.log"));
+```
+
+Because `Apply()` is idempotent, set the log target before the first call.
+
+---
+
+## Customizing the synthetic key
 
 `InstallLicenseKey` registers a perpetual, multi-product key. Its identity fields can be
-overridden; anything left out keeps the default, so configuring one field does not require
+overridden; anything omitted keeps the default, so configuring one field does not require
 restating the rest:
 
 ```csharp
@@ -75,154 +282,122 @@ StiPatcher.Apply(new StiPatchOptions
 | `ActivationDate` | `2020-01-01` |
 | `StartDate` | `2020-01-01` |
 
-Null or blank values fall back to the default. Three guards keep a typo from producing a
-key the engine rejects or truncates: an invalid Base64 signature, and a start date on or
-after the fixed `2200-01-01` expiration, are reported and replaced by the default; so is an
-owner that contains both "board" and "all" (the engine's obfuscated block). The expiration
-and the product list are deliberately not configurable — the trial gates need a far-future
-expiration and at least one product.
+Null or blank values fall back to the default. Guards keep a typo from producing a key the
+engine rejects: an invalid Base64 signature, and a start date on or after the fixed
+`2200-01-01` expiration, are reported and replaced by the default — as is an owner that
+contains both `board` and `all` (the engine's obfuscated block). The expiration and the
+product list are deliberately not configurable; the gates require a far-future expiration
+and at least one product.
 
-The same fields can come from the environment, which is handy in CI or for a deployment
-that should not be rebuilt: `STI_LICENSE_SIGNATURE`, `STI_LICENSE_OWNER`,
+The same fields can come from the environment, which is handy in CI or for deployments
+that must not be rebuilt: `STI_LICENSE_SIGNATURE`, `STI_LICENSE_OWNER`,
 `STI_LICENSE_DESCRIPTION`, `STI_LICENSE_USER`, `STI_LICENSE_ACTIVATION`,
 `STI_LICENSE_START` (ISO 8601). `StiPatchOptions.FromEnvironment()` reads them
 automatically.
 
-### Logging
+---
 
-The patcher reports what it did as structured entries (`Level` + `Message`). Pick where
-they go — the choice matters because not every host is a console app:
+## Versioning and engine compatibility
 
-| `LogTarget` | behaviour | good for |
-| --- | --- | --- |
-| `None` (default) | nothing is emitted | libraries, production |
-| `Console` | writes to stdout, `✓` / `!` / `ERROR:` prefixed | CLI tools |
-| `Trace` | `Trace.WriteLine(msg, "Stimulsoft.Patch")`, so **existing listeners** collect it | ASP.NET / WPF / WinForms / services |
-| `Sink` | forwards `StiPatchLogEntry` to `LogSink` | `ILogger`, Serilog, NLog, anything |
-
-**Console app**
-
-```csharp
-StiPatcher.Apply(StiPatchOptions.FromEnvironment(StiPatchLogTarget.Console));
-```
-
-**Web app (ASP.NET Core)** — no dependency on `Microsoft.Extensions.Logging`; adapt in one line
-and keep levels, categories and scopes:
-
-```csharp
-var sink = StiPatchOptions.FromEnvironment(StiPatchLogTarget.Sink);
-sink.LogSink = entry => logger.Log(
-    entry.Level switch
-    {
-        StiPatchLogLevel.Error => LogLevel.Error,
-        StiPatchLogLevel.Warning => LogLevel.Warning,
-        StiPatchLogLevel.Debug => LogLevel.Debug,
-        _ => LogLevel.Information,
-    },
-    "{Message}", entry.Message);
-
-StiPatcher.Apply(sink);   // in Program.cs / Startup, before the first StiReport
-```
-
-**Windows desktop app** — `Trace` costs nothing and shows up in the debugger, a listener
-you already configured, or a log file:
-
-```csharp
-StiPatcher.Apply(StiPatchOptions.FromEnvironment(StiPatchLogTarget.Trace));
-// optionally: Trace.Listeners.Add(new TextWriterTraceListener("patch.log"));
-```
-
-`StiPatchOptions.FromEnvironment(logTarget, sink)` also maps the A/B escape hatches onto
-options: `STI_NO_SIGBYPASS=1` disables signature verification (the watermark comes back — a
-negative control, not a supported mode) and `STI_NO_KEY=1` skips key installation.
-
-Because `Apply()` is idempotent, the log target is fixed at the first call; configure it
-before `Apply`, not afterwards.
-
-### Versioning
-
-The assembly, file and package versions **are the engine baseline** — this release is
-`2026.4.4`, so `Stimulsoft.Patch.2026.4.4.nupkg` names exactly which engine it targets.
-A release that only fixes the patcher keeps the baseline and bumps the revision
+The assembly, file and package versions **are the engine baseline**: this release is
+`2026.4.4`, so `Stimulsoft.Patch.2026.4.4.nupkg` names exactly which engine it targets. A
+release that only fixes the patcher keeps the baseline and bumps the revision
 (`2026.4.4.1`); only a newly verified engine changes the baseline.
 
-One MSBuild property (`StimulsoftBaseline`) drives the package reference, the version
-stamps and `StiPatcher.VerifiedEngineVersion` (emitted as `AssemblyMetadata` and read back
-at runtime), so the DLL version and the baseline it reports cannot drift apart.
+One MSBuild property (`StimulsoftBaseline`) drives the package reference, all version
+stamps and `StiPatcher.VerifiedEngineVersion` (emitted as `AssemblyMetadata`, read back at
+runtime), so the DLL version and the baseline it reports cannot drift apart.
 
-## Check the result
+### Using a newer engine
 
-`StiPatchResult` reports what happened:
-
-| member | meaning |
-| --- | --- |
-| `Patched` | no patch or verification failed |
-| `RsaMethodsPatched` | how many RSA verification methods were redirected (15 on .NET 10, 10 on 4.7.2) |
-| `LicensedStateVerified` | the engine reports a licensed state for every gate input |
-| `Failures` | what failed, if anything |
-
-The patch targets are **engine-version specific** (verified against
-`Stimulsoft.Reports.Engine` 2026.4.4). If you reference a different version, check
-`Patched` and `Failures` instead of assuming it worked — that is why `Apply()` returns a
-result rather than throwing.
-
-## Engine versions
-
-You do **not** retarget the library to use a newer engine, and you do not need a rebuild
-either: `PackageReference` treats `Version` as a **minimum**, so if your app references
-`Stimulsoft.Reports.Engine` 2027.x, NuGet resolves that version for the whole graph and
-this library loads against it.
+You do not retarget or rebuild the library: `PackageReference` treats the version as a
+**minimum**, so if your app references `Stimulsoft.Reports.Engine` 2027.x, NuGet resolves
+that version and this library loads against it.
 
 What you do need is verification. The patch is name- and shape-based, not version-locked:
 
-| coupling | breaks if the engine… |
+| Coupling | Breaks if the engine… |
 | --- | --- |
-| `StiLicense`, `StiLicenseKey`, `StiLicenseProduct`, `StiProductIdent`, `StiTrialPhase`, `StiHeartbeat` (compile-time) | renames or removes these types — then you get a **build** error, which is the safe failure |
+| `StiLicense`, `StiLicenseKey`, `StiLicenseProduct`, `StiProductIdent`, `StiTrialPhase`, `StiHeartbeat` (compile-time) | renames or removes these types — a **build** error, the safe failure |
 | `StiLicenseKeyValidator.GetLicenseKey/IsValidOnNetFramework/IsTrial/IsValid/…` (by name) | renames the validator or those members |
 | `StiTrialState.GetPhase/GetDaysLeft` (by name) | renames or removes them |
-| `StiLicenseConductor.ValidateHarmonyPatches/ValidateWrongLicenseKey` (by name, optional) | renames them — the patch then only logs a warning and the desktop designer reverts to trial state |
+| `StiHeartbeat.IsLocked`/`LockoutDate` (by name) | renames them |
+| `StiLicenseConductor.ValidateHarmonyPatches/ValidateWrongLicenseKey` (optional) | renames them — the desktop designer/viewer reverts to trial state |
 | `StiLicense.SetNewLicenseKey`, `StiLicenseKey.EncryptToString` (non-public, by name) | renames them |
-| `Stimulsoft.Base.Crypto.RSA` (by type name) | renames the engine's hand-rolled verifier |
-| every signature check going through `RSA.VerifyData`/`VerifyHash` | adds a gate using a *different* signature mechanism |
+| `Stimulsoft.Base.Crypto.RSA` (compile-time, and by name when patching) | renames the engine's hand-rolled verifier — a **build** error, the safe failure |
+| every signature check going through `RSA.VerifyData`/`VerifyHash` | adds a gate that verifies signatures by some other route |
 
-The first four are **self-diagnosing**: the patch either finds the hook or records a
-failure in `Failures` and logs an error. The version check is self-diagnosing too —
-`StiPatchResult.EngineVersion` reports what loaded, and `EngineVersionVerified` is false
-when it is not the validated baseline, with a warning logged:
+All but the last row are self-diagnosing: compile-time couplings fail the build, and
+lookups by name either find the hook or record a failure in `Failures` and log an error.
+The version check is self-diagnosing too:
 
 ```
 ! engine 2027.1.0 is not the verified baseline 2026.4.4 - verify the output before relying on it
 ```
 
-The last row is the one to watch: a future engine could verify signatures by some new
-route that the RSA patch does not intercept. Nothing can detect that statically, so when
-`EngineVersionVerified` is false, **export one report and confirm it has no watermark**
-before trusting it in production. `tools/pdf_watermark_check.py` and
-`tools/png_rows.py` in this repo do exactly that.
+The last row is the one to watch. When `EngineVersionVerified` is false, **export one
+report and confirm it has no watermark** before trusting it in production.
 
-## Caveats
+### Upgrading safely
 
-- **Process-wide effect.** RSA signature verification is redirected for the whole
-  process. That is what the engine's gates need, but do not use this in a host that
+1. Bump `StimulsoftBaseline` in `Stimulsoft.Patch.csproj` to the engine version you use.
+2. Rebuild and pack; run the repository's demo or your own export.
+3. Check `Patched`, `LicensedStateVerified` and `EngineVersionVerified`.
+4. Scan the exported PDF/PNG for watermark markers.
+
+---
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| `Patched` is false, `Failures` mentions `not found` | engine version changed and a hook moved | use the matching package release, or report the engine version |
+| Watermark still appears | `ForceSignatureVerification` off; engine newer than the baseline; engine DLL rebuilt/re-signed | enable the switch, check `EngineVersionVerified`, use the vendor-signed engine |
+| `NullReferenceException` in an exporter | `GetLicenseKey` postfix did not apply | inspect `Failures`; check engine version |
+| Seat-limit dialog at startup | lock-out patch did not apply, or a stale `LockoutDate` | check `Failures` for `StiHeartbeat` |
+| Designer's About box says "Trial Version" | `DefeatTamperDetection` off, or a designer/viewer window opened before `Apply()` | enable it and call `Apply()` first |
+| Build error on `StiLicense`/`StiLicenseKey` | engine removed/renamed a compile-time type | update the library baseline and rebuild |
+| `NU1202` when referencing from .NET 8/9 | package only targets `net10.0`/`net472` | use a .NET 10 host (or target `net472`) |
+| Process-wide signature checks now return `true` | by design — see limitations | do not host this in a process that verifies unrelated signatures |
+
+---
+
+## Limitations
+
+- **Process-wide effect.** RSA signature verification is redirected for the whole process.
+  That is what the engine's gates need, but do not load this library into a host that
   verifies unrelated signatures.
-- **The desktop designer and viewer run a self-check that this patch trips by
-  construction.** `StiLicenseConductor.ValidateHarmonyPatches()` treats any Harmony
-  patch on an `rsa`/`crypto`/`license` type as tampering, and
-  `ValidateWrongLicenseKey()` treats a forced-valid `RSA.VerifyData` as tampering; on a
-  hit the window calls `StiLicense.SetNewLicenseKey(null, false)` and deletes the key.
-  `DefeatTamperDetection` (default on) makes both report "clean". With it off you get a
-  useful negative control: the designer keeps working but its **About box says
-  "Trial Version"** while exports from the same process stay clean — a good reminder that
-  "the export is clean" and "the app considers itself licensed" are different questions.
-- **Vendor-signed assemblies required.** Every trial gate checks
+- **Vendor-signed engine required.** Every gate checks
   `typeof(StiLicense).AssemblyQualifiedName` for the vendor public-key token and forces
-  trial mode when it does not match. Re-signed or rebuilt engine DLLs will bypass these
+  trial mode when it does not match. Re-signed or rebuilt engine DLLs bypass these
   patches.
+- **Trimming/AOT unsupported.** Patch targets are located by reflection (and Harmony),
+  which needs the engine assemblies intact.
+- **Designer/viewer self-check.** `DefeatTamperDetection` exists because the WinForms
+  front ends treat any Harmony patch on an `rsa`/`crypto`/`license` type as tampering and
+  would otherwise delete the installed key. Leave it on.
 - **Do not rename the synthetic owner.** `StiOptions` contains an obfuscated check that
-  truncates rendering when the license owner contains both `board` and `all`.
-- **Keep `ProductName` empty.** The synthetic key sets `ProductDescription` to
-  `"Perpetual license"`, but a non-blank `StiLicenseKey.ProductName` is what switches
-  `StiAboutForm` to its white-label layout, which hides the version and copyright lines.
-  The stock About box for a licensed key is the one that reads as registered.
-- For analysis of how and why this works, see
-  [`../harmony_test/HANDOFF.md`](../harmony_test/HANDOFF.md).
+  truncates rendering when the owner contains both `board` and `all`.
+- **Keep `ProductName` empty.** A non-blank `StiLicenseKey.ProductName` switches
+  `StiAboutForm` to its white-label layout and hides the version/copyright lines. The
+  library sets only `ProductDescription`, which leaves the stock About box.
+- For the full root-cause analysis, known limits and the negative-control procedure, see
+  [HANDOFF.md](https://github.com/masroore/stimulsoft-base/blob/master/src/harmony_test/HANDOFF.md).
+
+---
+
+## Building from source
+
+```bash
+dotnet pack src/Stimulsoft.Patch/Stimulsoft.Patch.csproj -c Release -o artifacts
+```
+
+The resulting package contains both target frameworks, XML documentation, this README and
+the license, plus a `.snupkg` with PDBs and SourceLink information. Public APIs carry XML
+docs, so consumers get IntelliSense without opening the source.
+
+## License
+
+[MIT](https://github.com/masroore/stimulsoft-base/blob/master/LICENSE). Not affiliated
+with Stimulsoft. The package contains no Stimulsoft assemblies and grants no Stimulsoft
+license; use of the engine is governed by Stimulsoft's own terms.

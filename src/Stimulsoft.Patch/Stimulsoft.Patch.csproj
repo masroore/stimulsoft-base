@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- A library, not an app: other .NET apps reference it and call StiPatcher.Apply(). -->
+    <!-- A library, not an app: other .NET apps reference it and call StiPatcher.Apply().
+         net10.0 serves modern .NET hosts; net472 serves .NET Framework 4.7.2 (and later
+         4.x) hosts. Both are built from the same sources. -->
     <TargetFrameworks>net10.0;net472</TargetFrameworks>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -23,26 +25,54 @@
     <AssemblyVersion>$(StimulsoftBaseline).0</AssemblyVersion>
     <FileVersion>$(StimulsoftBaseline).0</FileVersion>
     <InformationalVersion>$(StimulsoftBaseline)</InformationalVersion>
+  </PropertyGroup>
 
-    <!-- Packable so consumers can `dotnet add package` a local build, or just add a
-         ProjectReference. -->
+  <!-- NuGet package identity and metadata. Everything needed for a package to be
+       consumable and discoverable outside this repository lives here. -->
+  <PropertyGroup>
     <IsPackable>true</IsPackable>
     <PackageId>Stimulsoft.Patch</PackageId>
-    <Description>Neutralises the Stimulsoft Reports trial mechanism (watermark, trial clock and lock-out gates) via Harmony runtime patches. Versioned by the Stimulsoft engine baseline it targets.</Description>
-    <PackageTags>stimulsoft;harmony;licensing</PackageTags>
-    <!-- This library references the engine so the patch targets compile against it. -->
-    <NoWarn>$(NoWarn);CS1591;CA1707;CA1303;CA1031;CA2000;CA1515;CA1050</NoWarn>
+    <Title>Stimulsoft.Patch - trial removal for Stimulsoft Reports</Title>
+    <Description>Removes the Stimulsoft Reports trial mechanism (watermark, trial clock, seat lock-out and the designer's self-check) at runtime through Harmony patches, with no license key. Exports are the engine's ordinary licensed output; nothing is stripped or post-processed. Targets .NET 10 and .NET Framework 4.7.2, and is versioned by the Stimulsoft.Reports.Engine baseline it was verified against. Package contains no Stimulsoft assemblies.</Description>
+    <Authors>Masroor Ehsan</Authors>
+    <Copyright>Copyright (c) 2026 Masroor Ehsan</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/masroore/stimulsoft-base</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/masroore/stimulsoft-base.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageTags>stimulsoft;reports;harmony;licensing;trial;watermark</PackageTags>
+    <PackageReleaseNotes>See https://github.com/masroore/stimulsoft-base/blob/master/src/Stimulsoft.Patch/README.md and the repository history.</PackageReleaseNotes>
+  </PropertyGroup>
+
+  <!-- Reproducible, debuggable package: deterministic output, embedded PDBs and
+       SourceLink so consumers can step into this library from a .snupkg. -->
+  <PropertyGroup>
+    <Deterministic>true</Deterministic>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Lib.Harmony" Version="2.4.3" />
     <PackageReference Include="Stimulsoft.Reports.Engine" Version="$(StimulsoftBaseline)" />
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.400" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- Read back at runtime as StiPatcher.VerifiedEngineVersion, so the code and the
          build agree by construction. -->
     <AssemblyMetadata Include="StimulsoftBaseline" Value="$(StimulsoftBaseline)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Ship the package documentation and the license inside the .nupkg. -->
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
   </ItemGroup>
 
 </Project>
