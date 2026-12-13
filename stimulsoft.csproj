@@ -18,7 +18,12 @@
   <ItemGroup>
     <Compile Remove="src/**/*.cs" />
     <Compile Remove="samples/**/*.cs" />
-    <Compile Remove="decomp/**/*.cs;decomp2/**/*.cs;decomp3/**/*.cs;staging/**/*.cs;tmp_probe/**/*.cs" />
+    <!-- Scratch areas: decompiled sources and throw-away probe projects. They are not
+         part of this app; the wildcards cover new decompN/tmp_* folders as well. -->
+    <Compile Remove="decomp*/**/*.cs;staging/**/*.cs;tmp_*/**/*.cs" />
+    <!-- The demos' WinForms .resx files would be embedded here too and collide on output
+         names (every sample has a Form1.resx). -->
+    <EmbeddedResource Remove="samples/**/*.resx" />
   </ItemGroup>
 
   <!-- The trial-removal patcher is a reusable library; only the demo runner source is

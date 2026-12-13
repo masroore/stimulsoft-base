@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>Adding_a_Custom_Component_to_the_Designer</RootNamespace>
+    <AssemblyName>Adding_a_Custom_Component_to_the_Designer</AssemblyName>
+    <ApplicationIcon>App.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Stimulsoft.Reports.Net" Version="$(StimulsoftVersion)" />
+    <ProjectReference Include="..\..\Common\Samples.Common.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="MyCustomComponent1.gif" />
+    <EmbeddedResource Include="MyCustomComponent2.gif" />
+    <EmbeddedResource Include="MyCustomComponent3.gif" />
+    <EmbeddedResource Include="MyCustomComponent4.gif" />
+    <EmbeddedResource Include="MyCustomComponent5.gif" />
+  </ItemGroup>
+</Project>

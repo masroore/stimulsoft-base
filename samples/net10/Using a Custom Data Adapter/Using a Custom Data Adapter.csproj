@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Using_a_Custom_Data_Adapter</RootNamespace>
+    <AssemblyName>Using_a_Custom_Data_Adapter</AssemblyName>
+    <ApplicationIcon>App.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Stimulsoft.Reports.Net" Version="$(StimulsoftVersion)" />
+    <PackageReference Include="Npgsql" Version="5.0.18" />
+    <ProjectReference Include="..\..\Common\Samples.Common.csproj" />
+  </ItemGroup>
+
+</Project>

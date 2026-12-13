@@ -1,0 +1,34 @@
+<Project>
+
+  <!--
+    Item-level settings for the recreated samples. This file is imported after the
+    SDK has created its default items, which is why the globs live here and not in
+    Directory.Build.props.
+  -->
+
+  <ItemGroup>
+    <!-- The vendor projects list AssemblyInfo.cs explicitly; the SDK generates the same
+         attributes, so compile only the SDK-generated copy in both trees. -->
+    <Compile Remove="AssemblyInfo.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Reports, data files, localization dictionaries and fonts are loaded by name at
+         run time; copy them next to the executable so a demo runs the same way whether
+         it is started from the shell or from an IDE. -->
+    <None Update="**\*.mrt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="**\*.xml" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="**\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="**\*.xsd" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="**\*.xsc" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="**\*.xss" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="**\*.xlsx" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="**\*.mdb" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="**\*.mdc" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="**\*.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="**\*.jpg" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="**\*.gif" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="**\*.ttf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

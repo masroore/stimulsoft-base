@@ -27,6 +27,7 @@ src/sti_licensing/             sti-licensing Python package (see its README)
 src/sti_diff_runner/           .NET host driving the real Stimulsoft.Base.dll
 tools/licensing/               Standalone inspector + educational simulator
 tools/pdf_*.py, png_*.py       Watermark, page and layout verification helpers
+samples/                       Official WinForms demo suite, recreated and patched
 output/                        Exported report artifacts (created at runtime)
 artifacts/                     NuGet package output from `dotnet pack`
 ```
@@ -52,6 +53,32 @@ file from an earlier run can never be mistaken for fresh output.
 How the trial mechanism is defeated, why it takes six patch groups, and what the known
 limits are: [`src/harmony_test/HANDOFF.md`](src/harmony_test/HANDOFF.md). To consume the
 library from your own app: [`src/Stimulsoft.Patch/README.md`](src/Stimulsoft.Patch/README.md).
+
+## WinForms samples
+
+The official [Stimulsoft WinForms
+samples](https://github.com/stimulsoft/Samples-Reports.NET-for-WinForms) are recreated
+under `samples/` with the patcher wired in, so they run without a license key:
+
+| Vendor folder           | Here            | Framework          | Demos |
+| ----------------------- | --------------- | ------------------ | ----- |
+| `NET 8.0`               | `samples/net10` | `net10.0-windows`  | 9     |
+| `NET Framework 4.7.2`   | `samples/net472`| `net472`           | 30    |
+
+Only `net10.0` and `net472` are targeted — no `net8.0`. Every demo opens through
+`samples/Common`, which applies `StiPatcher.Apply()` before the form constructor runs
+(several vendor forms build their report there), and accepts `--smoke`: open, click the
+primary button, exit with a status code. `samples/smoke-test.ps1` drives all 39 demos;
+the suite currently reports 39/39 ok.
+
+```powershell
+dotnet build samples\Samples.sln
+pwsh -NoProfile -File samples\smoke-test.ps1
+```
+
+What was adapted per demo — SDK-style projects, re-based asset paths, re-embedded
+templates, the `--smoke` switch — is documented in
+[`samples/README.md`](samples/README.md).
 
 ## Verifying an export
 
@@ -97,6 +124,8 @@ nothing interoperates with vendor-issued keys.
 |---|---|
 | Run the demo | `dotnet run` |
 | Build everything | `dotnet build stimulsoft.slnx` |
+| Build the WinForms samples | `dotnet build samples/Samples.sln` |
+| Smoke-test all 39 samples | `pwsh -NoProfile -File samples/smoke-test.ps1` |
 | Pack the patcher library | `dotnet pack src/Stimulsoft.Patch/Stimulsoft.Patch.csproj -o artifacts` |
 | Run on .NET Framework 4.7.2 | `dotnet build src/harmony_test/harmony_test.csproj` then run `src/harmony_test/bin/Debug/net472/harmony_test.exe` |
 | Format sweep (both runtimes) | `dotnet run --project src/export_matrix -- patched` |

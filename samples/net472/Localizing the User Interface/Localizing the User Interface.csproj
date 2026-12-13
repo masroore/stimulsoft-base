@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>Localizing_the_User_Interface</RootNamespace>
+    <AssemblyName>Localizing_the_User_Interface</AssemblyName>
+    <ApplicationIcon>App.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Stimulsoft.Reports.Net" Version="$(StimulsoftVersion)" />
+    <ProjectReference Include="..\..\Common\Samples.Common.csproj" />
+  </ItemGroup>
+
+</Project>

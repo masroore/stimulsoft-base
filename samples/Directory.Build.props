@@ -1,0 +1,62 @@
+<Project>
+
+  <!--
+    Settings shared by every recreated Stimulsoft WinForms sample.
+
+    Two trees live below this file:
+      net10/  - the repository's "NET 8.0" examples, retargeted to net10.0-windows,
+                the same .NET line this repository already targets.
+      net472/ - the repository's "NET Framework 4.7.2" examples, unchanged target.
+  -->
+
+  <PropertyGroup>
+    <!-- Every sample is a WinForms desktop app. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+
+    <!-- Keep the vendor sample sources as they are: no nullable annotations and no
+         implicit usings, so the port stays a faithful copy of the original code. -->
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+
+    <!-- The Stimulsoft build every sample is adapted against. -->
+    <StimulsoftVersion>2026.4.4</StimulsoftVersion>
+
+    <!-- The vendor framework projects ship their own AssemblyInfo.cs; let the SDK
+         generate assembly attributes for both trees instead of compiling two copies. -->
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+
+    <!-- Vendor sources are old: they predate nullable analysis and use a few obsolete
+         WinForms/Stimulsoft members on purpose (they are what the samples demonstrate). -->
+    <NoWarn>$(NoWarn);CS0618;CS0162;CS0168;CS0219;CS0414;CS0649;CS1701;CS1702;SYSLIB0014;SYSLIB0021;CA1416</NoWarn>
+
+    <!-- .NET Framework apps resolve these automatically; be explicit so both trees can
+         use the same source files. -->
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+
+    <!-- The vendor .resx files carry icons and bitmaps as Serialization.BinaryFormatter
+         payloads. The .NET Core resource generator reads them through
+         System.Resources.Extensions; turn that on for the .NET Framework tree too so
+         both trees embed the same Form1.resx without rewriting the vendor resources. -->
+    <GenerateResourceUsePreserializedResources>true</GenerateResourceUsePreserializedResources>
+
+    <!-- Vendor forms load their own resources with typeof(Form).FullName, while their
+         project's RootNamespace is occasionally a different (folder-derived) name, e.g.
+         SelectingColumns.Form1 inside Using_the_Form_to_Select_Columns.csproj. The legacy
+         project system named embedded resources from the dependent source file's
+         namespace; ask the SDK for that same convention so the names still line up. -->
+    <EmbeddedResourceUseDependentUponConvention>true</EmbeddedResourceUseDependentUponConvention>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <PackageReference Include="System.Resources.Extensions" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Nothing here: item globs that touch SDK default items belong in
+         Directory.Build.targets, which runs after those items exist. -->
+  </ItemGroup>
+
+</Project>

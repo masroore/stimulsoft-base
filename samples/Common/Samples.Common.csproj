@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFrameworks>net10.0-windows;net472</TargetFrameworks>
+    <RootNamespace>Samples.Common</RootNamespace>
+    <AssemblyName>Samples.Common</AssemblyName>
+    <ApplicationIcon />
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Every sample goes through this library, so the patch is applied once, in one
+         place, before any report type is created. -->
+    <ProjectReference Include="..\..\src\Stimulsoft.Patch\Stimulsoft.Patch.csproj" />
+  </ItemGroup>
+
+</Project>

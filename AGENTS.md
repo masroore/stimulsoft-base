@@ -13,6 +13,7 @@ Additionally hosts a licensing-research area (all key material is generated loca
 - `src/sti_licensing/` — `sti-licensing` Python package (src layout, `pyproject.toml` at root): byte-faithful port of the Stimulsoft.Base licensing system for analysis and differential comparison. See `src/sti_licensing/README.md`.
 - `src/sti_diff_runner/` — .NET 10 console host that calls the genuine Stimulsoft.Base.dll (public APIs + reflected internals) over a JSONL stdin protocol; driven by `PYTHONPATH=src python -m sti_licensing.diff`.
 - `src/export_matrix/` — exports the demo report to every supported format and scans each artifact for trial payloads. Targets `net10.0;net472`, so the sweep covers .NET Framework too. Run twice with different tags (`patched` vs `STI_NO_KEY=1 STI_NO_SIGBYPASS=1`); a dirty run is a negative control and its output directory is watermarked **by design**.
+- `samples/` — the official WinForms samples from `stimulsoft/Samples-Reports.NET-for-WinForms`, recreated and wired to the patcher: `samples/net10/` holds the vendor "NET 8.0" tree retargeted to `net10.0-windows` (9 demos), `samples/net472/` holds the vendor ".NET Framework 4.7.2" tree (30 demos). Only `net10.0` and `net472` are targeted — there is no `net8.0` project in this repository. See `samples/README.md` for what was adapted per demo.
 
 ## Vendor documentation (MCP)
 
@@ -32,14 +33,16 @@ Use it for what the API *promises* (export formats, viewer config, licensing/act
 - Mint locally-signed keys: `PYTHONPATH=src python -m sti_licensing.creator init [--legacy]` then `make` / `make-trial` / `verify` (anchors under `./sti_anchors/`, `--anchors DIR` to relocate).
 - Format sweep: `dotnet run --project src/export_matrix -- patched`, then rerun with `STI_NO_KEY=1` + `STI_NO_SIGBYPASS=1` and a `trial` tag; expect `dirty: 0` for the patched run.
 - Page sanity check (flags blank pages): `python tools/pdf_pages.py output/ProductsReport.pdf`.
+- WinForms samples: `dotnet build samples/Samples.sln` builds all 39 demos plus `samples/Common` and the patch library. Run a demo directly (e.g. `samples/net472/Creating Report at Runtime/bin/Debug/net472/Creating_Report_at_Runtime.exe`) or in `net10` from `bin/Debug/net10.0-windows/`. `pwsh -NoProfile -File samples/smoke-test.ps1` runs every demo with `--smoke` (open, click the first button, exit with 0/2/3) and prints a verdict table; `-Tree net10|net472` narrows it. Re-import the vendor sources with `samples/convert-vendor-samples.ps1 -VendorRoot <clone>`, then `samples/make-solution.ps1`.
 
-No test project, linter, or CI config exists in this repo beyond the differential harness.
+No test project, linter, or CI config exists in this repo beyond the differential harness and the WinForms samples smoke runner.
 
 ## Project configuration
 
 - `stimulsoft.csproj`: `Microsoft.NET.Sdk`, `OutputType=Exe`, `TargetFramework=net10.0`, ImplicitUsings and Nullable enabled. Requires a .NET 10 SDK.
 - Top-level statements style in `Program.cs`: no `Main` method or namespace. The patcher is applied in a single statement at the top, then `DemoRunner.Run(...)` builds and exports the report.
 - `src/Stimulsoft.Patch/Stimulsoft.Patch.csproj`: the reusable class library (`net10.0;net472`, `IsPackable`). Every patcher change belongs there, not in the demo projects — they reference it as a consumer would.
+- `samples/`: one SDK-style project per vendor demo (`net10.0-windows` under `samples/net10`, `net472` under `samples/net472`), each referencing `Stimulsoft.Reports.Net` and `samples/Common/Samples.Common.csproj`. The shared launcher applies the patch, re-bases the working directory and implements `--smoke`; shared MSBuild settings live in `samples/Directory.Build.props` (e.g. `EmbeddedResourceUseDependentUponConvention`, so vendor `.resx` names match the form class namespaces) and `samples/Directory.Build.targets` (asset copying). net472 projects additionally reference `System.Resources.Extensions` because the vendor `.resx` files carry BinaryFormatter-serialized icons.
 
 ## Stimulsoft gotchas (non-obvious)
 
