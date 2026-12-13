@@ -6,6 +6,14 @@ and differential testing. The .NET assembly is the source of truth: every
 module mirrors a decompiled engine type, and the differential harness
 proves behavioral (and byte-level) equivalence against the real DLL.
 
+> **Version note.** The port was written and differentially validated against
+> `2026.3.2`. This repository now pins `2026.4.4`; the mirrored types
+> (`StiLicense`, `StiLicenseKey`, the validators, `StiTrialState`) and the
+> vendor moduli are unchanged there, but the differential harness has **not**
+> been re-run against `2026.4.4` here, so treat byte-level equivalence as
+> unverified for that version. Run it yourself with
+> `PYTHONPATH=src python -m sti_licensing.diff` (needs `cryptography`).
+
 ## Layout
 
 | Module | Mirrors |

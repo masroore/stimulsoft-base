@@ -174,6 +174,29 @@ One rendering difference to expect: .NET Framework draws text with ClearType sub
 glyph pixels are tinted rather than grey. `tools/png_rows.py` therefore detects ink by luminance, not by
 per-channel thresholds.
 
+## Consuming the library
+
+The patch is not linked into these demos as source; `src/Stimulsoft.Patch/` is a normal
+class library (`net10.0;net472`, packable as `Stimulsoft.Patch`) that every app here
+references the way a third-party host would.
+
+```csharp
+using Stimulsoft.Patch;
+
+var patch = StiPatcher.Apply(StiPatchOptions.FromEnvironment(StiPatchLogTarget.Console));
+if (!patch.Patched) { /* Failures lists what did not apply */ }
+```
+
+Call it once, before the first `StiReport` is created. `Apply()` is idempotent and returns
+`StiPatchResult` (`Patched`, `RsaMethodsPatched`, `LicensedStateVerified`, `Failures`)
+rather than throwing, because the patch targets are engine-version specific.
+
+Diagnostics are silent by default; `StiPatchOptions.LogTarget` selects `Console`,
+`Trace` (the host's existing listeners) or `Sink` (structured `StiPatchLogEntry` with
+Information/Warning/Error levels, trivially adapted to `ILogger`, Serilog or NLog). A
+web or desktop host should use `Trace` or `Sink` — writing to stdout is a console-only
+convenience. Because `Apply()` is idempotent, configure the log target before calling it.
+
 ## Known limits
 
 These are properties of the engine, not gaps in the patch, but they are worth knowing before relying on it:

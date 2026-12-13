@@ -2,7 +2,7 @@
 
 ## Project overview
 
-Single-file .NET 10 console application (`Program.cs`) demonstrating the Stimulsoft Reports engine (`Stimulsoft.Reports.Engine` 2026.4.4): builds an in-memory `DataTable`, constructs a report template in code (title, header band, data band, footer band), renders it, and exports PDF + PNG to `output/`.
+A small .NET 10 console application (`Program.cs`, plus a shared `DemoRunner.cs`) demonstrating the Stimulsoft Reports engine (`Stimulsoft.Reports.Engine` 2026.4.4): builds an in-memory `DataTable`, constructs a report template in code (title, header band, data band, footer band), renders it, and exports PDF + PNG to `output/`.
 
 The trial mechanism is removed rather than satisfied, so the app needs **no license key**. The patch lives in a reusable library, **`src/Stimulsoft.Patch/`** (`net10.0;net472`, packable as `Stimulsoft.Patch`), which neutralises the ~20 copy-pasted trial gates at their shared sources — the inlined RSA signature checks (both the framework verifier and the engine's own hand-rolled PKCS#1 one), `StiLicenseKeyValidator.GetLicenseKey()`, the trial clock and the subscription lock-out gate. Apps call `StiPatcher.Apply()` once before creating the first `StiReport`; it returns a `StiPatchResult` reporting what applied. See `src/Stimulsoft.Patch/README.md` for consumption, and `src/harmony_test/HANDOFF.md` for the root-cause analysis, format matrix results, known limits and the `STI_NO_KEY` / `STI_NO_SIGBYPASS` escape hatches.
 

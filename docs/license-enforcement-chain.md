@@ -6,6 +6,24 @@ key registration to watermark pixels. Companion to the `sti_licensing`
 port (`src/sti_licensing/`), which mirrors the Base-side validation
 one-to-one.
 
+> **Status.** The body below was written against **2026.3.2**. It was re-checked against
+> **2026.4.4**, the version this repo now pins, and the chain is unchanged in structure:
+> the same `StiLicense.SetNewLicenseKey` entry point, the same validators and vendor
+> moduli, `StiLicenseConductor` still dormant, and the same ~20 gate copies of one
+> expression across 16 export/paint files. Two details are worth adding to the sections
+> below:
+>
+> - The inline RSA block runs **when the gate's flag is false**, and then overwrites it
+>   (`flag = !rsa.VerifyData(...)`). `IsValidOnNetFramework` alone is therefore not
+>   sufficient — signature verification has the final say. This is why removal has to
+>   intercept RSA verification, not merely the key source.
+> - `StiOptions` carries an obfuscated owner check: an owner that, lowercased with
+>   `0→o`, `1→l` and spaces removed, contains both `board` and `all` sets
+>   `StopBeforePage = 1` and truncates the render.
+>
+> For the removal verdict, the six patch groups and the per-format verification matrix,
+> see [`src/harmony_test/HANDOFF.md`](../src/harmony_test/HANDOFF.md).
+
 ## 1. Key registration (Stimulsoft.Base)
 
 ```

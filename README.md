@@ -1,32 +1,42 @@
 # Stimulsoft Reports Engine Demo & Licensing Research
 
-Single-file .NET 10 console application demonstrating the [Stimulsoft Reports
-engine](https://www.stimulsoft.com/) (`Stimulsoft.Reports.Engine` 2026.3.2):
-builds an in-memory `DataTable`, constructs a report template entirely in code
-(title, header band, data band, footer band), renders it, and exports PDF +
-PNG to `output/`.
+A .NET 10 console application demonstrating the [Stimulsoft Reports
+engine](https://www.stimulsoft.com/) (`Stimulsoft.Reports.Engine` 2026.4.4): builds an
+in-memory `DataTable`, constructs a report template entirely in code (title, header,
+data and footer bands), renders it, and exports PDF + PNG to `output/`.
 
-The repository also hosts a licensing-research area: a byte-faithful Python
-port of the Stimulsoft.Base licensing system, a .NET differential-testing
-host, and standalone key-inspection/simulation tools. All key material is
-generated locally with self-signed anchors; nothing here interoperates with
-vendor-issued keys.
+**No license key is required.** The engine's trial mechanism is removed at runtime by a
+reusable library, [`src/Stimulsoft.Patch/`](src/Stimulsoft.Patch/README.md), so exports
+are the engine's ordinary licensed output — nothing is stripped or post-processed. The
+same library also targets **.NET Framework 4.7.2**, and its diagnostics are configurable
+(silent, console, `Trace`, or any logger).
+
+The repository also hosts a licensing-research area: a byte-faithful Python port of the
+Stimulsoft.Base licensing system, a .NET differential-testing host, and standalone
+key-inspection/simulation tools. All key material is generated locally with self-signed
+anchors; nothing here interoperates with vendor-issued keys.
 
 ## Layout
 
 ```
-Program.cs                  .NET demo: code-built report -> PDF + PNG
-stimulsoft.csproj           net10.0, Stimulsoft.Reports.Engine 2026.3.2
-src/sti_licensing/          sti-licensing Python package (see its README)
-src/sti_diff_runner/        .NET host driving the real Stimulsoft.Base.dll
-tools/licensing/            Standalone inspector + educational simulator
-output/                     Exported report artifacts (created at runtime)
+Program.cs                     Demo entry: applies the patch, then renders/exports
+src/Stimulsoft.Patch/          Reusable patcher library (net10.0;net472, packable)
+src/harmony_test/              Demo runner, root-cause write-up, 4.7.2 harness
+src/export_matrix/             Exports every format and scans for trial artifacts
+src/sti_licensing/             sti-licensing Python package (see its README)
+src/sti_diff_runner/           .NET host driving the real Stimulsoft.Base.dll
+tools/licensing/               Standalone inspector + educational simulator
+tools/pdf_*.py, png_*.py       Watermark, page and layout verification helpers
+output/                        Exported report artifacts (created at runtime)
+artifacts/                     NuGet package output from `dotnet pack`
 ```
 
 ## Requirements
 
-- .NET 10 SDK (for the demo app and the diff runner)
-- Python 3.10+ with `cryptography>=41` (for the licensing tools and package)
+- .NET 10 SDK (demo, library, verifier)
+- .NET Framework 4.7.2 targeting pack + runtime (only for the `net472` targets)
+- Python 3.10+ with `cryptography>=41` for the licensing tools, and `Pillow` for the
+  image checks
 
 ## Running the report demo
 
@@ -34,62 +44,90 @@ output/                     Exported report artifacts (created at runtime)
 dotnet run
 ```
 
-The app builds a "Products" report from an in-memory `DataTable`, renders it,
-and writes `output/ProductsReport.pdf` and `output/ProductsReport.png`.
+The app applies the patch, builds a "Products" report from an in-memory `DataTable`,
+renders it, and writes `output/ProductsReport.pdf` and `output/ProductsReport.png`. Both
+files are deleted before export and then reported with size and write time, so a stale
+file from an earlier run can never be mistaken for fresh output.
 
-**License key**: put your `StiLicense.Key` base-64 string in `LicenseKey` in
-`Program.cs`. Only `Stimulsoft.Reports.Plus` or higher works with the engine
-package. If the placeholder `YOUR_LICENSE_KEY_HERE` is left in place (or the
-string is not valid base-64), the app runs in trial mode and the rendered
-report carries a demo watermark.
+How the trial mechanism is defeated, why it takes six patch groups, and what the known
+limits are: [`src/harmony_test/HANDOFF.md`](src/harmony_test/HANDOFF.md). To consume the
+library from your own app: [`src/Stimulsoft.Patch/README.md`](src/Stimulsoft.Patch/README.md).
+
+## Verifying an export
+
+| Check | Command |
+|---|---|
+| Watermark markers in a PDF | `python tools/pdf_watermark_check.py <file.pdf>` |
+| Page count, page size, blank pages | `python tools/pdf_pages.py <file.pdf>` |
+| Text bands and collisions in a PNG | `python tools/png_rows.py <file.png>` |
+| Trial stamp pixels | `python tools/png_gray_check.py <file.png>` |
+| Pixel diff between two renders | `python tools/png_diff.py <a.png> <b.png>` |
+| All formats, both runtimes | `dotnet run --project src/export_matrix -- patched` |
+
+A "dirty" sweep run is the negative control: those artifacts carry watermarks **on
+purpose**, and the tool prints its output path plus a warning so they are not mistaken
+for product output.
 
 ## Licensing research
 
-All key material is generated locally and signed by this repository's own RSA
-anchors; nothing interoperates with vendor-issued keys.
+All key material is generated locally and signed by this repository's own RSA anchors;
+nothing interoperates with vendor-issued keys.
 
-- `tools/licensing/sti_key_inspector.py` — read-only inspector for existing
-  license keys: decodes the container, reconstructs the check bytes, verifies
-  the RSA signature against the public moduli (extractable from a real
-  `Stimulsoft.Base.dll` with `--dll`).
-- `tools/licensing/licensing_sim.py` — educational simulator that mints keys
-  in the vendor format, signed by its own RSA anchors. Keys are structurally
-  identical to vendor keys but never pass the engine's signature check.
-- `tools/licensing/patch_dll_with_public_key.py` — rewrites the RSA
-  verification moduli embedded as UTF-16LE base64 literals in a
-  `Stimulsoft.Base.dll` with a public key you supply (e.g. one of this repo's
-  sim anchors). Own the 4096-bit (full-key), 1024-bit (full-key, SHA-1) and
-  2048-bit (trial) profiles by patching each with a matching-size key. Run
-  once per profile; `--list` inspects without writing.
-- `src/sti_licensing/` — `sti-licensing` Python package (src layout,
-  `pyproject.toml` at repo root): a byte-faithful port of the
-  `Stimulsoft.Base` licensing system for analysis and differential
-  comparison. See `src/sti_licensing/README.md` for module layout, usage, and
-  the differential-harness status.
+- `tools/licensing/sti_key_inspector.py` — read-only inspector for existing license
+  keys: decodes the container, reconstructs the check bytes, verifies the RSA signature
+  against the public moduli (extractable from a real `Stimulsoft.Base.dll` with `--dll`).
+- `tools/licensing/licensing_sim.py` — educational simulator that mints keys in the
+  vendor format, signed by its own RSA anchors. Keys are structurally identical to vendor
+  keys but never pass the engine's signature check — which is exactly why the runtime
+  patch exists.
+- `tools/licensing/patch_dll_with_public_key.py` — rewrites the RSA verification moduli
+  embedded as UTF-16LE base64 literals in a `Stimulsoft.Base.dll` with a public key you
+  supply. Run once per profile (4096-bit full-key, 1024-bit SHA-1, 2048-bit trial);
+  `--list` inspects without writing.
+- `src/sti_licensing/` — `sti-licensing` Python package (src layout, `pyproject.toml` at
+  repo root): a byte-faithful port of the `Stimulsoft.Base` licensing system for analysis
+  and differential comparison. See `src/sti_licensing/README.md`.
 - `src/sti_diff_runner/` — .NET 10 console host that calls the genuine
-  `Stimulsoft.Base.dll` (public APIs directly, internal validators via
-  reflection) over a JSONL stdin protocol. Driven by
-  `python -m sti_licensing.diff`.
+  `Stimulsoft.Base.dll` (public APIs directly, internal validators via reflection) over a
+  JSONL stdin protocol. Driven by `python -m sti_licensing.diff`.
 
 ## Commands
 
 | Task | Command |
 |---|---|
 | Run the demo | `dotnet run` |
-| Build the demo | `dotnet build` |
-| Differential licensing tests | `dotnet build src/sti_diff_runner/StiDiffRunner.csproj` then `PYTHONPATH=src python -m sti_licensing.diff` (expects the NuGet-cached `Stimulsoft.Base.dll`; override with `--dll`) |
+| Build everything | `dotnet build stimulsoft.slnx` |
+| Pack the patcher library | `dotnet pack src/Stimulsoft.Patch/Stimulsoft.Patch.csproj -o artifacts` |
+| Run on .NET Framework 4.7.2 | `dotnet build src/harmony_test/harmony_test.csproj` then run `src/harmony_test/bin/Debug/net472/harmony_test.exe` |
+| Format sweep (both runtimes) | `dotnet run --project src/export_matrix -- patched` |
+| A/B negative control | set `STI_NO_KEY=1` and `STI_NO_SIGBYPASS=1`, rerun, expect watermarks |
+| Differential licensing tests | `dotnet build src/sti_diff_runner/StiDiffRunner.csproj` then `PYTHONPATH=src python -m sti_licensing.diff` |
 | Analyze a key with the port | `PYTHONPATH=src python -m sti_licensing <keyfile> [--dll Stimulsoft.Base.dll]` |
-| Mint locally-signed keys | `PYTHONPATH=src python -m sti_licensing.creator init [--legacy]` then `make` / `make-trial` / `verify` (anchors under `./sti_anchors/`, `--anchors DIR` to relocate) |
+| Mint locally-signed keys | `PYTHONPATH=src python -m sti_licensing.creator init [--legacy]` then `make` / `make-trial` / `verify` (anchors under `./sti_anchors/`) |
+
+`STI_NO_SIGBYPASS=1` deliberately re-enables the engine's signature checks: the watermark
+returns, which is how the patch is proven to be what suppresses it. It is a diagnostic,
+not a supported mode — the library prints that the watermark **will** be drawn.
 
 ## Stimulsoft gotchas (non-obvious)
 
 - **Code-built reports require an explicit dictionary data source**: calling
   `report.RegData(...)` alone is not enough for `DataBand` expressions like
   `{Products.Name}` to compile. You must also add a `StiDataTableSource` to
-  `report.Dictionary.DataSources`, and the order matters: add to dictionary,
-  set `.DataTable`, then call `.FillColumns()` (see `Program.cs:43-52`).
-- **Band hierarchy**: components are placed via `page.Components.Add(band)`
-  and text via `band.Components.Add(text)`; positions/sizes use `RectangleD`
-  in report units (inches by default), not pixels.
-- **Aggregates**: expressions like `{Sum(Products.Price)}` work in band text
-  (used in the footer).
+  `report.Dictionary.DataSources`, and the order matters: add to dictionary, set
+  `.DataTable`, then call `.FillColumns()` (see `src/harmony_test/DemoRunner.cs`).
+- **Bands flow, loose components do not**: the engine stacks bands sequentially from the
+  top of the page and ignores a plain component's `Top`, so a bare `StiText` added to the
+  page is overlapped by the first band. The title lives in a `StiReportTitleBand`.
+- **`new StiReport()` already contains a page**: the constructor registers a default
+  Letter-sized page, so adding your own yields two pages and every export starts with a
+  blank one. Clear `Pages` and `RenderedPages` first.
+- **Band hierarchy**: components are placed via `page.Components.Add(band)` and text via
+  `band.Components.Add(text)`; positions/sizes use `RectangleD` in report units (inches by
+  default), not pixels.
+- **Aggregates**: expressions like `{Sum(Products.Price)}` work in band text (used in the
+  footer).
+- **Patch targets are version-specific**: they were verified against
+  `Stimulsoft.Reports.Engine` 2026.4.4. `StiPatcher.Apply()` returns a `StiPatchResult`, so
+  a host on another engine version can detect that the patch did not fully apply instead
+  of silently shipping a watermarked report.
