@@ -18,7 +18,7 @@
   <ItemGroup>
     <!-- The reusable patcher lives in its own library; this harness consumes it the
          same way any other application would. -->
-    <ProjectReference Include="..\StiPatch\StiPatch.csproj" />
+    <ProjectReference Include="..\Stimulsoft.Patch\Stimulsoft.Patch.csproj" />
   </ItemGroup>
 
 </Project>

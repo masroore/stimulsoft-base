@@ -7,12 +7,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <RootNamespace>StiPatch</RootNamespace>
-    <AssemblyName>StiPatch</AssemblyName>
+    <RootNamespace>Stimulsoft.Patch</RootNamespace>
+    <AssemblyName>Stimulsoft.Patch</AssemblyName>
     <!-- Packable so consumers can `dotnet add package` a local build, or just add a
          ProjectReference. -->
     <IsPackable>true</IsPackable>
-    <PackageId>StiPatch</PackageId>
+    <PackageId>Stimulsoft.Patch</PackageId>
     <Version>1.0.0</Version>
     <Description>Neutralises the Stimulsoft Reports trial mechanism (watermark, trial clock and lock-out gates) via Harmony runtime patches.</Description>
     <PackageTags>stimulsoft;harmony;licensing</PackageTags>

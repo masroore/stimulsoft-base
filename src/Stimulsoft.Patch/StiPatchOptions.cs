@@ -1,4 +1,4 @@
-namespace StiPatch;
+namespace Stimulsoft.Patch;
 
 /// <summary>
 /// Controls what <see cref="StiPatcher.Apply"/> neutralises.

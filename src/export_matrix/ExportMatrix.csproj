@@ -24,7 +24,7 @@
 
   <ItemGroup>
     <!-- The patcher is consumed as a library, exactly like a third-party app would. -->
-    <ProjectReference Include="..\StiPatch\StiPatch.csproj" />
+    <ProjectReference Include="..\Stimulsoft.Patch\Stimulsoft.Patch.csproj" />
   </ItemGroup>
 
   <ItemGroup>

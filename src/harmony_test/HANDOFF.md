@@ -193,8 +193,8 @@ These are properties of the engine, not gaps in the patch, but they are worth kn
 
 ## Files
 
-- `src/StiPatch/` — the reusable patcher library (`net10.0;net472`, packable). The six groups above live
-  in `StiPatcher.Apply()`; see `src/StiPatch/README.md` for how to consume it.
+- `src/Stimulsoft.Patch/` — the reusable patcher library (`net10.0;net472`, packable). The six groups above live
+  in `StiPatcher.Apply()`; see `src/Stimulsoft.Patch/README.md` for how to consume it.
 - `Program.cs`, `DemoRunner.cs` — demo harness; the repo-root `Program.cs` tracks it, and
   `DemoRunner.CreateReport()` is shared with the matrix verifier. Both demo apps reference the library as
   an ordinary consumer would; no patcher source is linked into them.
@@ -202,7 +202,7 @@ These are properties of the engine, not gaps in the patch, but they are worth kn
 - `tools/pdf_watermark_check.py`, `tools/pdf_pages.py`, `tools/png_diff.py`, `tools/png_gray_check.py`,
   `tools/png_rows.py` — watermark, page and layout detection used for the A/B runs
 
-`src/StiPatch`, `src/harmony_test` and `src/export_matrix` all target `net10.0;net472`, so the format
+`src/Stimulsoft.Patch`, `src/harmony_test` and `src/export_matrix` all target `net10.0;net472`, so the format
 sweep runs on either runtime; the verifier falls back to `DeflateStream` over the raw deflate body on
 .NET Framework, which has no `ZLibStream`. The repo-root demo stays `net10.0`.
 

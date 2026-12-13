@@ -21,7 +21,7 @@
   <!-- The trial-removal patcher is a reusable library; only the demo runner source is
        shared with the harmony_test harness, so both apps render identically. -->
   <ItemGroup>
-    <ProjectReference Include="src\StiPatch\StiPatch.csproj" />
+    <ProjectReference Include="src\Stimulsoft.Patch\Stimulsoft.Patch.csproj" />
     <Compile Include="src/harmony_test/DemoRunner.cs" />
   </ItemGroup>
 

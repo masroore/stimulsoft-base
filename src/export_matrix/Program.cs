@@ -3,7 +3,7 @@ using System.Reflection;
 using System.Text;
 using HarmonyTest;
 using Stimulsoft.Report;
-using StiPatch;
+using Stimulsoft.Patch;
 
 namespace ExportMatrix;
 

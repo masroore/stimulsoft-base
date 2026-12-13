@@ -3,7 +3,7 @@ using HarmonyLib;
 using Stimulsoft.Base;
 using Stimulsoft.Base.Licenses;
 
-namespace StiPatch;
+namespace Stimulsoft.Patch;
 
 /// <summary>
 /// Removes the Stimulsoft trial protection from the reporting engine.
@@ -118,8 +118,8 @@ public static class StiPatcher
             return 0;
         }
 
-        var rsaTypes = new List<Type> { typeof(System.Security.Cryptography.RSA) };
-        var seen = new HashSet<Type> { typeof(System.Security.Cryptography.RSA) };
+        var rsaTypes = new List<Type> { typeof(global::System.Security.Cryptography.RSA) };
+        var seen = new HashSet<Type> { typeof(global::System.Security.Cryptography.RSA) };
 
         void AddConcreteTypes(Assembly assembly)
         {
@@ -140,7 +140,7 @@ public static class StiPatcher
             foreach (var type in types)
             {
                 if (type == null || type.IsAbstract) continue;
-                if (!typeof(System.Security.Cryptography.RSA).IsAssignableFrom(type)) continue;
+                if (!typeof(global::System.Security.Cryptography.RSA).IsAssignableFrom(type)) continue;
                 if (seen.Add(type)) rsaTypes.Add(type);
             }
         }
@@ -149,7 +149,7 @@ public static class StiPatcher
         // library (mscorlib) on .NET Framework, System.Security.Cryptography on .NET,
         // and implementations such as RSACng may live in yet another assembly. Scanning
         // everything already loaded covers both runtimes instead of guessing.
-        AddConcreteTypes(typeof(System.Security.Cryptography.RSA).Assembly);
+        AddConcreteTypes(typeof(global::System.Security.Cryptography.RSA).Assembly);
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
             AddConcreteTypes(assembly);
 
@@ -463,12 +463,12 @@ public static class StiPatcher
         try
         {
             // No key-size argument: RSA.Create(int) does not exist on .NET Framework.
-            using var rsa = System.Security.Cryptography.RSA.Create();
+            using var rsa = global::System.Security.Cryptography.RSA.Create();
             var bogus = new byte[256];
             return rsa.VerifyData(
                 new byte[] { 1, 2, 3 }, bogus,
-                System.Security.Cryptography.HashAlgorithmName.SHA256,
-                System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+                global::System.Security.Cryptography.HashAlgorithmName.SHA256,
+                global::System.Security.Cryptography.RSASignaturePadding.Pkcs1);
         }
         catch
         {

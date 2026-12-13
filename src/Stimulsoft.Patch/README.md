@@ -1,4 +1,4 @@
-# StiPatch
+# Stimulsoft.Patch
 
 Reusable library that removes the Stimulsoft Reports trial mechanism at runtime.
 Targets **`net10.0`** and **`net472`**, so the same assembly serves modern .NET and
@@ -13,13 +13,13 @@ is required.
 Reference the project (or a local `dotnet pack` output):
 
 ```xml
-<ProjectReference Include="path\to\StiPatch\StiPatch.csproj" />
+<ProjectReference Include="path\to\Stimulsoft.Patch\Stimulsoft.Patch.csproj" />
 ```
 
 Call `Apply()` **once at startup, before creating the first `StiReport`**:
 
 ```csharp
-using StiPatch;
+using Stimulsoft.Patch;
 
 var patch = StiPatcher.Apply();
 if (!patch.Patched)

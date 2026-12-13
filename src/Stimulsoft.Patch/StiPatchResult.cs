@@ -1,4 +1,4 @@
-namespace StiPatch;
+namespace Stimulsoft.Patch;
 
 /// <summary>
 /// Outcome of <see cref="StiPatcher.Apply"/>.

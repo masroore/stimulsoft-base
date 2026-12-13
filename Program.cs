@@ -1,11 +1,11 @@
 using Stimulsoft.Base;
-using StiPatch;
+using Stimulsoft.Patch;
 
 // ---------------------------------------------------------------------------
 // Stimulsoft Reports demo.
 //
-// No license key is required: the StiPatch library removes the engine's trial
-// mechanism (see src/StiPatch/StiPatcher.cs for the root causes and the patches).
+// No license key is required: the Stimulsoft.Patch library removes the engine's trial
+// mechanism (see src/Stimulsoft.Patch/StiPatcher.cs for the root causes and the patches).
 // Apply() must run before the first StiReport is created.
 // ---------------------------------------------------------------------------
 StiPatcher.Apply(StiPatchOptions.FromEnvironment(Console.WriteLine));
