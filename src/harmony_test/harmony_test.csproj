@@ -12,8 +12,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Lib.Harmony" Version="2.4.2" />
     <PackageReference Include="Stimulsoft.Reports.Engine" Version="2026.4.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The reusable patcher lives in its own library; this harness consumes it the
+         same way any other application would. -->
+    <ProjectReference Include="..\StiPatch\StiPatch.csproj" />
   </ItemGroup>
 
 </Project>

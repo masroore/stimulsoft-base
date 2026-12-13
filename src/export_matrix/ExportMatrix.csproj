@@ -13,7 +13,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Lib.Harmony" Version="2.4.2" />
     <PackageReference Include="Stimulsoft.Reports.Engine" Version="2026.4.4" />
   </ItemGroup>
 
@@ -24,8 +23,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Same patcher and report builder as the demo, so both render identically. -->
-    <Compile Include="..\harmony_test\StiPatcher.cs" />
+    <!-- The patcher is consumed as a library, exactly like a third-party app would. -->
+    <ProjectReference Include="..\StiPatch\StiPatch.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Only the report builder is shared; the patcher comes from the library. -->
     <Compile Include="..\harmony_test\DemoRunner.cs" />
   </ItemGroup>
 

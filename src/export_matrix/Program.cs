@@ -1,9 +1,9 @@
 using System.IO.Compression;
 using System.Reflection;
 using System.Text;
-using harmony_test;
 using HarmonyTest;
 using Stimulsoft.Report;
+using StiPatch;
 
 namespace ExportMatrix;
 
@@ -73,7 +73,7 @@ public static class Program
 
     public static int Main(string[] args)
     {
-        _ = new StiPatcher();
+        StiPatcher.Apply(StiPatchOptions.FromEnvironment(Console.WriteLine));
 
         var tag = args.Length > 0 ? args[0] : "run";
         var markers = CollectMarkers();

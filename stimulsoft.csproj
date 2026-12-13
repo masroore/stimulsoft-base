@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -8,7 +8,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Lib.Harmony" Version="2.4.2" />
     <PackageReference Include="Stimulsoft.Reports.Engine" Version="2026.4.4" />
   </ItemGroup>
 
@@ -19,11 +18,11 @@
     <Compile Remove="decomp/**/*.cs;decomp2/**/*.cs;decomp3/**/*.cs;staging/**/*.cs;tmp_probe/**/*.cs" />
   </ItemGroup>
 
-  <!-- The trial-removal patcher and the demo runner are shared with the
-       harmony_test harness project, so both apps render identically. -->
+  <!-- The trial-removal patcher is a reusable library; only the demo runner source is
+       shared with the harmony_test harness, so both apps render identically. -->
   <ItemGroup>
+    <ProjectReference Include="src\StiPatch\StiPatch.csproj" />
     <Compile Include="src/harmony_test/DemoRunner.cs" />
-    <Compile Include="src/harmony_test/StiPatcher.cs" />
   </ItemGroup>
 
 </Project>

@@ -108,6 +108,7 @@ venv.bak/
 
 # ---- Local scratch (decompiler dumps, ad-hoc exports, probes) ----
 output/
+artifacts/
 decomp/
 decomp2/
 decomp3/

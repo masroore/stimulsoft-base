@@ -1,0 +1,532 @@
+using System.Reflection;
+using HarmonyLib;
+using Stimulsoft.Base;
+using Stimulsoft.Base.Licenses;
+
+namespace StiPatch;
+
+/// <summary>
+/// Removes the Stimulsoft trial protection from the reporting engine.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Why patching at all: the engine ships ~20 copy-pasted trial gates (one per
+/// exporter/painter). Every one of them calls
+/// <c>StiLicenseKeyValidator.GetLicenseKey()</c>, feeds that key to <c>IsValid*</c> to
+/// build a local "draw the watermark" flag, and then re-verifies the key's RSA
+/// signature against a vendor modulus that is hard-coded inside the gate itself.
+/// Every gate computes the same expression:
+/// <c>flag = (!IsValidOnPlatform || !DesignerRunning) &amp;&amp; !IsValidOnNetFramework(key)</c>,
+/// and when <c>flag</c> is false it overwrites it with <c>flag = !RSA.VerifyData(...)</c>.
+/// </para>
+/// <para>
+/// So the gates can be defeated at two shared points - the key every gate reads and
+/// the signature verification every gate performs - instead of at 20 call sites.
+/// </para>
+/// <para>
+/// Call <see cref="Apply"/> once, before creating any <c>StiReport</c>. Harmony patches
+/// are process-wide, so the earlier the better.
+/// </para>
+/// </remarks>
+public static class StiPatcher
+{
+    private const string HarmonyId = "com.stimulsoft.patch";
+
+    private static readonly object Gate = new();
+    private static StiLicenseKey? perpetualKey;
+    private static StiPatchResult? current;
+    private static Action<string> log = _ => { };
+    private static List<string>? failures;
+
+    /// <summary>Result of the most recent <see cref="Apply"/>, or null if not applied.</summary>
+    public static StiPatchResult? Current
+    {
+        get
+        {
+            lock (Gate) return current;
+        }
+    }
+
+    /// <summary>
+    /// Neutralises the trial mechanism and returns what actually happened.
+    /// Safe to call more than once: the work is done on the first call and the cached
+    /// result is returned afterwards.
+    /// </summary>
+    /// <param name="options">Optional switches; defaults disable the trial completely.</param>
+    /// <returns>The patch outcome, including anything that failed to apply.</returns>
+    public static StiPatchResult Apply(StiPatchOptions? options = null)
+    {
+        lock (Gate)
+        {
+            if (current != null) return current;
+
+            options ??= new StiPatchOptions();
+            log = options.Log ?? (_ => { });
+            failures = new List<string>();
+
+            var result = new StiPatchResult(failures);
+
+            try
+            {
+                var harmony = new Harmony(HarmonyId);
+
+                result.RsaMethodsPatched = PatchSignatureVerification(harmony, options);
+                PatchKeyBlocklist(harmony, options);
+                PatchKeySource(harmony);
+                PatchTrialClock(harmony, options);
+                PatchLockoutGate(harmony, options);
+                InstallPerpetualKey(options);
+
+                ReportState();
+                result.LicensedStateVerified = VerifyTrialGates();
+            }
+            catch (Exception ex)
+            {
+                Fail($"fatal: {ex.Message}");
+            }
+
+            Report($"== {result} ==");
+            current = result;
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Forces every RSA signature verification in the process to succeed.
+    /// </summary>
+    /// <remarks>
+    /// This is the load-bearing patch. All trial gates verify the license key signature
+    /// themselves, against a vendor RSA modulus hard-coded at the call site, so a
+    /// locally minted key always fails that check and the gate falls back to "draw the
+    /// watermark". Making verification succeed keeps the gates' private flag false.
+    ///
+    /// Two separate implementations have to be covered, because the gates try the
+    /// framework one first and fall back to the engine's own PKCS#1 verifier:
+    /// <c>System.Security.Cryptography.RSA</c> (whose concrete implementations are
+    /// discovered at runtime, since the abstract overloads cannot be patched) and
+    /// <c>Stimulsoft.Base.Crypto.RSA</c>, a stand-alone sealed class that does
+    /// <c>BigInteger.ModPow</c> by hand and does not derive from the framework type.
+    ///
+    /// This affects the whole process, which is what the gates need but worth knowing
+    /// if the host verifies unrelated signatures.
+    /// </remarks>
+    private static int PatchSignatureVerification(Harmony harmony, StiPatchOptions options)
+    {
+        if (!options.ForceSignatureVerification)
+        {
+            Report("! ForceSignatureVerification is off - the trial watermark WILL be drawn");
+            return 0;
+        }
+
+        var rsaTypes = new List<Type> { typeof(System.Security.Cryptography.RSA) };
+        var seen = new HashSet<Type> { typeof(System.Security.Cryptography.RSA) };
+
+        void AddConcreteTypes(Assembly assembly)
+        {
+            Type?[] types;
+            try
+            {
+                types = assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                types = ex.Types;
+            }
+            catch
+            {
+                return;
+            }
+
+            foreach (var type in types)
+            {
+                if (type == null || type.IsAbstract) continue;
+                if (!typeof(System.Security.Cryptography.RSA).IsAssignableFrom(type)) continue;
+                if (seen.Add(type)) rsaTypes.Add(type);
+            }
+        }
+
+        // Which assembly holds the concrete verifier is framework-dependent: the core
+        // library (mscorlib) on .NET Framework, System.Security.Cryptography on .NET,
+        // and implementations such as RSACng may live in yet another assembly. Scanning
+        // everything already loaded covers both runtimes instead of guessing.
+        AddConcreteTypes(typeof(System.Security.Cryptography.RSA).Assembly);
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            AddConcreteTypes(assembly);
+
+        var stiRsa = typeof(StiLicense).Assembly.GetType("Stimulsoft.Base.Crypto.RSA");
+        if (stiRsa != null && seen.Add(stiRsa)) rsaTypes.Add(stiRsa);
+
+        var patched = 0;
+        foreach (var type in rsaTypes)
+        {
+            foreach (var method in type.GetMethods(
+                BindingFlags.Instance | BindingFlags.Static
+                | BindingFlags.Public | BindingFlags.NonPublic
+                | BindingFlags.DeclaredOnly))
+            {
+                if (method.IsAbstract || method.ReturnType != typeof(bool)) continue;
+                if (method.Name is not ("VerifyData" or "VerifyHash")) continue;
+
+                try
+                {
+                    harmony.Patch(method, prefix: new HarmonyMethod(
+                        typeof(StiPatcher), nameof(ReturnTruePrefix)));
+                    patched++;
+                }
+                catch (Exception ex)
+                {
+                    Fail($"{type.Name}.{method.Name}: {ex.Message}");
+                }
+            }
+        }
+
+        Report($"✓ RSA signature checks forced valid: {patched} ({rsaTypes.Count} type(s) scanned)");
+        return patched;
+    }
+
+    /// <summary>
+    /// Bypasses the MD5 block-list that <c>StiLicense.SetNewLicenseKey</c> applies to
+    /// the license owner before the key is accepted.
+    /// </summary>
+    private static void PatchKeyBlocklist(Harmony harmony, StiPatchOptions options)
+    {
+        if (!options.BypassOwnerBlocklist) return;
+
+        var method = AccessTools.Method(typeof(StiLicense), "IsValidUserName", new[] { typeof(string) });
+        if (method == null)
+        {
+            Fail("StiLicense.IsValidUserName(string) not found");
+            return;
+        }
+
+        harmony.Patch(method, prefix: new HarmonyMethod(typeof(StiPatcher), nameof(ReturnTruePrefix)));
+        Report("✓ StiLicense.IsValidUserName -> true");
+    }
+
+    /// <summary>
+    /// Makes <c>StiLicenseKeyValidator.GetLicenseKey()</c> never return null, so the
+    /// keyless configuration is fully licensed.
+    /// </summary>
+    /// <remarks>
+    /// The original returns null when <c>StiLicense.Key</c> is blank, and every gate
+    /// then dereferences that null (<c>licenseKey.GetCheckBytes()</c>). Returning a
+    /// synthetic perpetual key from this single choke point fixes all of them at once,
+    /// and it is what makes <c>IsTrial</c> false and every <c>IsValid*</c> true.
+    /// </remarks>
+    private static void PatchKeySource(Harmony harmony)
+    {
+        var validator = typeof(StiLicense).Assembly
+            .GetType("Stimulsoft.Base.Licenses.StiLicenseKeyValidator");
+
+        var method = validator == null
+            ? null
+            : AccessTools.Method(validator, "GetLicenseKey", Type.EmptyTypes);
+
+        if (method == null)
+        {
+            Fail("StiLicenseKeyValidator.GetLicenseKey() not found");
+            return;
+        }
+
+        harmony.Patch(method, postfix: new HarmonyMethod(
+            typeof(StiPatcher), nameof(GetLicenseKeyPostfix)));
+        Report("✓ StiLicenseKeyValidator.GetLicenseKey -> perpetual key");
+    }
+
+    /// <summary>
+    /// Pins the trial clock: the phase never leaves <c>Silent</c> and the counter never
+    /// runs out, so the "Your trial is over!" passive page is never added.
+    /// </summary>
+    private static void PatchTrialClock(Harmony harmony, StiPatchOptions options)
+    {
+        if (!options.PinTrialClock) return;
+
+        var trialState = typeof(StiLicense).Assembly
+            .GetType("Stimulsoft.Base.Licenses.StiTrialState");
+        if (trialState == null)
+        {
+            Fail("StiTrialState not found");
+            return;
+        }
+
+        var phase = AccessTools.Method(trialState, "GetPhase", Type.EmptyTypes);
+        var daysLeft = AccessTools.Method(trialState, "GetDaysLeft", Type.EmptyTypes);
+
+        if (phase != null)
+            harmony.Patch(phase, postfix: new HarmonyMethod(typeof(StiPatcher), nameof(PhasePostfix)));
+        if (daysLeft != null)
+            harmony.Patch(daysLeft, prefix: new HarmonyMethod(typeof(StiPatcher), nameof(DaysLeftPrefix)));
+
+        Report($"✓ StiTrialState pinned to Silent " +
+               $"({(phase != null ? "phase" : "-")}/{(daysLeft != null ? "days" : "-")})");
+    }
+
+    /// <summary>
+    /// Clears the subscription lock-out gate.
+    /// </summary>
+    /// <remarks>
+    /// <c>StiExportUtils.CheckPassive</c> checks <c>StiHeartbeat.IsLocked</c> before the
+    /// trial phase, and when it is set it deletes every rendered page and replaces it
+    /// with a red "developer seat limit" message. Pinning the property removes any
+    /// dependency on the heartbeat's own state handling.
+    /// </remarks>
+    private static void PatchLockoutGate(Harmony harmony, StiPatchOptions options)
+    {
+        if (!options.ClearLockoutGate) return;
+
+        var getter = AccessTools.PropertyGetter(typeof(StiHeartbeat), nameof(StiHeartbeat.IsLocked));
+        if (getter == null)
+        {
+            Fail("StiHeartbeat.IsLocked not found");
+            return;
+        }
+
+        harmony.Patch(getter, prefix: new HarmonyMethod(typeof(StiPatcher), nameof(ReturnFalsePrefix)));
+        Report("✓ StiHeartbeat.IsLocked -> false");
+    }
+
+    /// <summary>
+    /// Registers the synthetic perpetual key through the regular internal entry point,
+    /// so <c>StiLicense.Key</c> is non-empty as well.
+    /// </summary>
+    /// <remarks>
+    /// <c>GetLicenseKey()</c> alone is not enough: several engine subsystems branch on
+    /// <c>string.IsNullOrEmpty(StiLicense.Key)</c> directly (<c>StiOptions</c>,
+    /// <c>StiExportUtils.CheckPassive</c>, <c>StiReport.TryLoadExistLicenseKey</c>) and
+    /// would take their trial branch.
+    /// </remarks>
+    private static void InstallPerpetualKey(StiPatchOptions options)
+    {
+        if (!options.InstallLicenseKey)
+        {
+            Report("! InstallLicenseKey is off - StiLicense.Key left empty");
+            Report("! (keyless run: only valid while the RSA bypass is active)");
+            return;
+        }
+
+        var key = BuildPerpetualKey();
+
+        var encrypt = typeof(StiLicenseKey).GetMethod(
+            "EncryptToString",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        var setNew = typeof(StiLicense).GetMethod(
+            "SetNewLicenseKey",
+            BindingFlags.Static | BindingFlags.NonPublic);
+
+        if (encrypt == null || setNew == null)
+        {
+            Fail("license key plumbing not found (EncryptToString / SetNewLicenseKey)");
+            return;
+        }
+
+        var encoded = (string)encrypt.Invoke(key, null)!;
+        // throwException: false - when signature verification is deliberately left
+        // unpatched the key is expected to be rejected, and the host must still run so
+        // the watermark can be observed.
+        setNew.Invoke(null, new object[] { encoded, false });
+
+        Report($"✓ StiLicense.Key = perpetual key ({encoded.Length} chars)");
+    }
+
+    /// <summary>
+    /// Builds the synthetic license key: a perpetual multi-product license whose
+    /// signature blob has the 512-byte shape the engine's SHA256 branch expects.
+    /// </summary>
+    /// <remarks>
+    /// <c>Products</c> must not be empty and every expiration must be later than
+    /// <c>StiVersion.Created</c>, otherwise <c>IsTrial</c> flips back to true. The user
+    /// name is prefixed <c>offline:</c>, the engine's own marker for "never contact the
+    /// licensing server". The owner must not contain both <c>board</c> and <c>all</c>:
+    /// <c>StiOptions</c> has an obfuscated check that then sets <c>StopBeforePage = 1</c>
+    /// and truncates the render.
+    /// </remarks>
+    private static StiLicenseKey BuildPerpetualKey()
+    {
+        if (perpetualKey != null) return perpetualKey;
+
+        var expires = new DateTime(2200, 1, 1);
+        var key = new StiLicenseKey
+        {
+            Signature = Convert.ToBase64String(new byte[512]),
+            Owner = "Perpetual License",
+            UserName = "offline:perpetual@localhost",
+            ActivationDate = new DateTime(2020, 1, 1),
+            StartDate = new DateTime(2020, 1, 1),
+            EndDate = expires,
+            ProductName = "Stimulsoft Reports",
+            ProductDescription = "Perpetual license (trial mechanism removed)",
+            ProductUrl = "https://www.stimulsoft.com",
+        };
+
+        // Ultimate satisfies the per-product identity checks on its own; the rest cover
+        // the platform-specific gates so none can conclude "not licensed here".
+        key.Products = new List<StiLicenseProduct>();
+        foreach (var ident in new[]
+                 {
+                     StiProductIdent.Ultimate, StiProductIdent.Net,
+                     StiProductIdent.NetCore, StiProductIdent.Web,
+                     StiProductIdent.Wpf, StiProductIdent.BIDesigner,
+                     StiProductIdent.BIDesktop, StiProductIdent.BIServer,
+                 })
+        {
+            key.Products.Add(new StiLicenseProduct
+            {
+                Ident = ident,
+                ExpirationDate = expires,
+            });
+        }
+
+        return perpetualKey = key;
+    }
+
+    private static void ReportState()
+    {
+        var field = typeof(StiLicense).GetField("licenseKey", BindingFlags.Static | BindingFlags.NonPublic);
+        var installed = field?.GetValue(null) is StiLicenseKey;
+
+        Report($"License state: " +
+               $"key={(string.IsNullOrEmpty(StiLicense.Key) ? "none" : "set")}, " +
+               $"licenseKey={(installed ? "loaded" : "none")}");
+    }
+
+    /// <summary>
+    /// Asserts the conditions every trial gate depends on, so a broken patch fails
+    /// loudly instead of silently producing a watermarked document.
+    /// </summary>
+    /// <remarks>
+    /// Each gate reduces to <c>flag = !IsValidOnNetFramework(key)</c> followed by
+    /// <c>flag = !RSA.VerifyData(...)</c>. If the product checks pass and both RSA
+    /// verifiers accept a bogus signature, every gate takes the licensed branch in every
+    /// exporter - a stronger statement than scanning a few output files for a watermark.
+    /// </remarks>
+    private static bool VerifyTrialGates()
+    {
+        var validator = typeof(StiLicense).Assembly
+            .GetType("Stimulsoft.Base.Licenses.StiLicenseKeyValidator");
+        var key = BuildPerpetualKey();
+
+        var checks = new (string Name, bool Ok)[]
+        {
+            ("IsValidOnNetFramework", InvokeValidator(validator, "IsValidOnNetFramework", key) is true),
+            ("IsTrial==false", InvokeValidator(validator, "IsTrial", key) is false),
+            ("IsValid(Net)", InvokeValidator(validator, "IsValid", StiProductIdent.Net, key) is true),
+            ("IsValidInReportsDesignerOrOnPlatform",
+                InvokeValidator(validator, "IsValidInReportsDesignerOrOnPlatform",
+                    StiProductIdent.Net, key) is true),
+            ("IsValidInDashboardsDesignerOrOnPlatform",
+                InvokeValidator(validator, "IsValidInDashboardsDesignerOrOnPlatform",
+                    StiProductIdent.Net, key) is true),
+            ("GetLicenseKey non-null", InvokeValidator(validator, "GetLicenseKey") is StiLicenseKey),
+            ("System RSA bypass", SystemRsaBypassLive()),
+            ("Engine Crypto.RSA bypass", EngineRsaBypassLive()),
+            ("StiHeartbeat.IsLocked==false", !StiHeartbeat.IsLocked),
+        };
+
+        var failed = 0;
+        foreach (var check in checks)
+        {
+            if (check.Ok) continue;
+            failed++;
+            Fail($"check failed: {check.Name}");
+        }
+
+        if (failed == 0) Report("✓ every trial gate takes the licensed branch");
+        return failed == 0;
+    }
+
+    private static object? InvokeValidator(Type? validator, string name, params object?[] args)
+    {
+        if (validator == null) return null;
+
+        foreach (var method in validator.GetMethods(
+            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
+        {
+            if (method.Name != name) continue;
+            if (method.GetParameters().Length != args.Length) continue;
+
+            try
+            {
+                return method.Invoke(null, args);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Proves the framework RSA patch is live by verifying a bogus signature.</summary>
+    private static bool SystemRsaBypassLive()
+    {
+        try
+        {
+            // No key-size argument: RSA.Create(int) does not exist on .NET Framework.
+            using var rsa = System.Security.Cryptography.RSA.Create();
+            var bogus = new byte[256];
+            return rsa.VerifyData(
+                new byte[] { 1, 2, 3 }, bogus,
+                System.Security.Cryptography.HashAlgorithmName.SHA256,
+                System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Proves the engine's own PKCS#1 verifier is patched as well.</summary>
+    private static bool EngineRsaBypassLive()
+    {
+        try
+        {
+            using var rsa = new Stimulsoft.Base.Crypto.RSA();
+            using var sha256 = new Stimulsoft.Base.Crypto.SHA256();
+            rsa.SetPublic(new byte[256], new byte[] { 1, 0, 1 });
+            return rsa.VerifyData(new byte[] { 1, 2, 3 }, new byte[256], sha256);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void Report(string message) => log(message);
+
+    private static void Fail(string message)
+    {
+        failures!.Add(message);
+        log("! " + message);
+    }
+
+    // --- Harmony targets -------------------------------------------------
+
+    private static bool ReturnTruePrefix(ref bool __result)
+    {
+        __result = true;
+        return false;
+    }
+
+    private static bool ReturnFalsePrefix(ref bool __result)
+    {
+        __result = false;
+        return false;
+    }
+
+    private static void GetLicenseKeyPostfix(ref StiLicenseKey __result)
+    {
+        __result ??= BuildPerpetualKey();
+    }
+
+    private static void PhasePostfix(ref StiTrialPhase __result)
+    {
+        __result = StiTrialPhase.Silent;
+    }
+
+    private static bool DaysLeftPrefix(ref int __result)
+    {
+        __result = int.MaxValue;
+        return false;
+    }
+}

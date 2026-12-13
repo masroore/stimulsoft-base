@@ -4,7 +4,7 @@
 
 Single-file .NET 10 console application (`Program.cs`) demonstrating the Stimulsoft Reports engine (`Stimulsoft.Reports.Engine` 2026.4.4): builds an in-memory `DataTable`, constructs a report template in code (title, header band, data band, footer band), renders it, and exports PDF + PNG to `output/`.
 
-The trial mechanism is removed rather than satisfied, so the app needs **no license key**. `src/harmony_test/StiPatcher.cs` (Harmony) neutralises the ~20 copy-pasted trial gates at their shared sources — the inlined RSA signature checks (both the framework verifier and the engine's own hand-rolled PKCS#1 one), `StiLicenseKeyValidator.GetLicenseKey()`, the trial clock and the subscription lock-out gate. See `src/harmony_test/HANDOFF.md` for the root-cause analysis, the format matrix results, the known limits (strong-name check, owner substring trap) and the `STI_NO_KEY` / `STI_NO_SIGBYPASS` escape hatches. Both the repo-root project and `src/harmony_test/` compile this same patcher and `DemoRunner.cs`.
+The trial mechanism is removed rather than satisfied, so the app needs **no license key**. The patch lives in a reusable library, **`src/StiPatch/`** (`net10.0;net472`, packable as `StiPatch`), which neutralises the ~20 copy-pasted trial gates at their shared sources — the inlined RSA signature checks (both the framework verifier and the engine's own hand-rolled PKCS#1 one), `StiLicenseKeyValidator.GetLicenseKey()`, the trial clock and the subscription lock-out gate. Apps call `StiPatcher.Apply()` once before creating the first `StiReport`; it returns a `StiPatchResult` reporting what applied. See `src/StiPatch/README.md` for consumption, and `src/harmony_test/HANDOFF.md` for the root-cause analysis, format matrix results, known limits and the `STI_NO_KEY` / `STI_NO_SIGBYPASS` escape hatches.
 
 Additionally hosts a licensing-research area (all key material is generated locally; nothing interoperates with vendor-issued keys):
 
@@ -24,6 +24,7 @@ Use it for what the API *promises* (export formats, viewer config, licensing/act
 
 - Run: `dotnet run`
 - Build: `dotnet build`
+- Shared library: `dotnet pack src/StiPatch/StiPatch.csproj -o artifacts` produces `StiPatch.1.0.0.nupkg` (both target frameworks). Consumers normally add a `ProjectReference` to `src/StiPatch/StiPatch.csproj` and call `StiPatcher.Apply()` once before creating any `StiReport`.
 - Output files land in `output/` (created at runtime, relative to working directory). The demo deletes both target files before exporting and then prints each file with its byte size and write time, so a stale watermarked file from a negative-control run can never be mistaken for a fresh one — a locked file surfaces as `Demo failed: ... being used by another process`.
 - .NET Framework 4.7.2 harness: `src/harmony_test` multi-targets `net10.0;net472`; `dotnet build src/harmony_test/harmony_test.csproj` then run `src/harmony_test/bin/Debug/net472/harmony_test.exe` directly (it is not a `dotnet run` target).
 - Differential licensing tests: `dotnet build src/sti_diff_runner/StiDiffRunner.csproj` then `PYTHONPATH=src python -m sti_licensing.diff` (expects the NuGet-cached Stimulsoft.Base.dll; override with `--dll`).
@@ -37,7 +38,8 @@ No test project, linter, or CI config exists in this repo beyond the differentia
 ## Project configuration
 
 - `stimulsoft.csproj`: `Microsoft.NET.Sdk`, `OutputType=Exe`, `TargetFramework=net10.0`, ImplicitUsings and Nullable enabled. Requires a .NET 10 SDK.
-- Top-level statements style in `Program.cs`: no `Main` method or namespace. The patcher is installed in a single statement at the top, then `DemoRunner.Run(...)` builds and exports the report.
+- Top-level statements style in `Program.cs`: no `Main` method or namespace. The patcher is applied in a single statement at the top, then `DemoRunner.Run(...)` builds and exports the report.
+- `src/StiPatch/StiPatch.csproj`: the reusable class library (`net10.0;net472`, `IsPackable`). Every patcher change belongs there, not in the demo projects — they reference it as a consumer would.
 
 ## Stimulsoft gotchas (non-obvious)
 

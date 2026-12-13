@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- A library, not an app: other .NET apps reference it and call StiPatcher.Apply(). -->
+    <TargetFrameworks>net10.0;net472</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RootNamespace>StiPatch</RootNamespace>
+    <AssemblyName>StiPatch</AssemblyName>
+    <!-- Packable so consumers can `dotnet add package` a local build, or just add a
+         ProjectReference. -->
+    <IsPackable>true</IsPackable>
+    <PackageId>StiPatch</PackageId>
+    <Version>1.0.0</Version>
+    <Description>Neutralises the Stimulsoft Reports trial mechanism (watermark, trial clock and lock-out gates) via Harmony runtime patches.</Description>
+    <PackageTags>stimulsoft;harmony;licensing</PackageTags>
+    <!-- This library references the engine so the patch targets compile against it. -->
+    <NoWarn>$(NoWarn);CS1591;CA1707;CA1303;CA1031;CA2000;CA1515;CA1050</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="2.4.2" />
+    <PackageReference Include="Stimulsoft.Reports.Engine" Version="2026.4.4" />
+  </ItemGroup>
+
+</Project>

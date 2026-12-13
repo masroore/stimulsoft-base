@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="src/export_matrix/ExportMatrix.csproj" />
   <Project Path="src/harmony_test/harmony_test.csproj" />
+  <Project Path="src/StiPatch/StiPatch.csproj" />
   <Project Path="stimulsoft.csproj" />
 </Solution>
